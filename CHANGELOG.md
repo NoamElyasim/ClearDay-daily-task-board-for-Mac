@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.13.2 — 2026-11-24
+
+- **Updates find you.** ClearDay now looks for a new version every hour, and
+  when you open the board or the Mac wakes (it used to check only at launch
+  and every 12 hours). When one is out, a Mac notification says so, once per
+  version, even with ClearDay shrunk to the capsule or hidden; click it and
+  the board opens on the update notice. The first time, macOS asks whether
+  ClearDay may send notifications.
+
 ## v0.13.1 — 2026-11-24
 
 - **The capsule stays where you put it.** With the capsule near the edge of
