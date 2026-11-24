@@ -2,7 +2,7 @@
 // right-click menu, and the IPC the renderer uses to reach the task store and
 // the app's settings.
 import {
-  app, BrowserWindow, Menu, Tray, dialog, nativeImage, nativeTheme, powerMonitor,
+  app, BrowserWindow, Menu, Tray, Notification, dialog, nativeImage, nativeTheme, powerMonitor,
   screen, shell, ipcMain, clipboard,
 } from 'electron';
 import os from 'node:os';
@@ -23,6 +23,7 @@ import { initMorph, prepareStage, closeStage, play, painted, boxOnScreen, centre
 import { capsuleWindowAt, boardWindowAt, capsuleReturn } from '../shared/place.mjs';
 import { codexStatus, connectCodex } from './codex.mjs';
 import { SORTS, SORT_LABELS, SCHEMA_VERSION } from '../shared/model.mjs';
+import { shouldAnnounce } from '../shared/version.mjs';
 
 const DIR = import.meta.dirname;
 const DEFAULT_SIZE = { width: 780, height: 560 };
@@ -139,6 +140,7 @@ function createWindow() {
 // From the widget, it forms where the widget is (fromWidget).
 async function showWindow() {
   if (!win || win.isDestroyed() || changing) return;
+  checkSoon();
   if (hidden) {
     hidden = false;
     await applyShowIn();
@@ -560,7 +562,35 @@ function offerUpdate() {
 }
 
 function updateResult(r) {
-  if (r.available) { update = r; offerUpdate(); }
+  if (!r.available) return;
+  update = r;
+  offerUpdate();
+  announce(r);
+}
+
+// The update checks (updates.schedule), and one asked for now: when the
+// board opens or the Mac wakes, so a release isn't an hour late.
+let checks = null;
+const checkSoon = () => checks?.soon();
+
+// A Mac notification, once per version, so a new one is seen with the board
+// shrunk to the capsule or hidden too. A click opens the board on its notice.
+// macOS lets only a signed app send them (the release is; a run from source
+// isn't, and its notifications fail).
+let announcement = null;   // kept, or its click is lost when it is collected
+let announcing = null;     // the version it is about, until it shows or fails
+function announce(r) {
+  const seen = { latest: r.latest, current: r.current, skipped: settings.get('skippedVersion'), announced: settings.get('announcedVersion') };
+  if (!shouldAnnounce(seen) || !Notification.isSupported() || announcing === r.latest) return;
+  announcing = r.latest;
+  announcement = new Notification({ title: `ClearDay ${r.latest} is out`, body: 'Click to see what\'s new and update.' });
+  announcement.on('click', () => { showWindow(); });
+  // Told only once it has really shown: the first time, macOS asks whether
+  // ClearDay may send notifications, and until it's allowed nothing shows; the
+  // next check tries again.
+  announcement.on('show', () => settings.set({ announcedVersion: r.latest }));
+  announcement.on('failed', (_e, error) => { announcing = null; console.error('update notification failed:', error); });
+  announcement.show();
 }
 
 const sendToWin = (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); };
@@ -695,11 +725,12 @@ if (!app.requestSingleInstanceLock()) {
     });
     // The header date has to roll over after a night asleep, when no timer
     // fired at midnight.
-    powerMonitor.on('resume', () => win?.webContents.send('clock:resume'));
-    powerMonitor.on('unlock-screen', () => win?.webContents.send('clock:resume'));
-    // A newer release? Checked soon after launch, then twice a day. A run
-    // from source checks only when pretending to be older.
-    if (app.isPackaged || process.env.CLEARDAY_VERSION_OVERRIDE) updates.schedule(updateResult);
+    powerMonitor.on('resume', () => { win?.webContents.send('clock:resume'); checkSoon(); });
+    powerMonitor.on('unlock-screen', () => { win?.webContents.send('clock:resume'); checkSoon(); });
+    // A newer release? Checked soon after launch, then every hour, and when
+    // the board opens or the Mac wakes. A run from source checks only when
+    // pretending to be older.
+    if (app.isPackaged || process.env.CLEARDAY_VERSION_OVERRIDE) checks = updates.schedule(updateResult);
     // Attachment files no note refers to any more, cleared once things settle.
     setTimeout(() => attachments.sweep(store.everything()), 15000);
   });

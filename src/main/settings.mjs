@@ -32,6 +32,7 @@ const DEFAULTS = {
   quickKey: 'command',  // …or any key twice, or a combination: see shortcut.mjs
   notesTools: 'open',   // the notes' formatting menu: 'open' | 'min'
   skippedVersion: null, // an update dismissed with Later: not offered again
+  announcedVersion: null, // the last update a Mac notification told of: told once
   hideTipSeen: false,   // the note shown the first time ClearDay is hidden
   widget: false,        // shrunk to the small capsule (widget.mjs)
   widgetBounds: null,   // { x, y } where the capsule was dragged to
@@ -58,6 +59,7 @@ const VALID = {
   widget: (v) => typeof v === 'boolean',
   widgetBounds: (v) => v === null || (v && Number.isFinite(v.x) && Number.isFinite(v.y)),
   skippedVersion: (v) => v === null || (typeof v === 'string' && v.length < 24 && /^\d+\.\d+\.\d+/.test(v)),
+  announcedVersion: (v) => v === null || (typeof v === 'string' && v.length < 24 && /^\d+\.\d+\.\d+/.test(v)),
   collapsed: (v) => Array.isArray(v) && v.length <= 20 && v.every((k) => typeof k === 'string' && k.length < 40),
 };
 

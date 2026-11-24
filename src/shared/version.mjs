@@ -8,3 +8,25 @@ export function newer(a, b) {
   }
   return false;
 }
+
+// Whether a version just found gets a Mac notification: newer than this
+// ClearDay, not dismissed with Later, and not announced before.
+export function shouldAnnounce({ latest, current, skipped, announced }) {
+  return !!latest && newer(latest, current) && latest !== skipped && latest !== announced;
+}
+
+// Something asked for often (an update check when the board opens, or after
+// a wake from sleep), let through at most once per gap ms. ready() says
+// whether it may run now, and counts it if so; stamp() counts a run that
+// happened anyway (the hourly check). now is for the tests.
+export function throttle(gap, now = () => Date.now()) {
+  let last = -Infinity;
+  return {
+    stamp() { last = now(); },
+    ready() {
+      if (now() - last < gap) return false;
+      last = now();
+      return true;
+    },
+  };
+}
