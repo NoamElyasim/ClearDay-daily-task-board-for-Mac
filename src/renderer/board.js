@@ -1,7 +1,7 @@
 // Draws the board: today's sections on the left, the Ongoing / Done panel on the right, one
 // element per task kept across renders (so focus, scroll and running
 // animations survive) and moved with a FLIP animation when its place changes.
-import { arrangeBoard, arrangeOngoing, arrangeDone, canDrag, STATUS_LABELS, dueLabel, longDay, linkGroups, linkPositions } from '../shared/model.mjs';
+import { arrangeBoard, arrangeOngoing, arrangeDone, canDrag, STATUS_LABELS, dueLabel, longDay, linkGroups, linkPositions, canPick, linkRoom } from '../shared/model.mjs';
 import { state } from './state.js';
 import { renderRich } from './richtext.js';
 import { ICONS } from './icons.js';
@@ -11,7 +11,10 @@ const MOVE_MS = 320;
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 
 const els = new Map();   // id → { el, sig }
-let pane, sectionsEl, boardEl, sideEl, ongoingSectionsEl, doneList;
+let pane, sectionsEl, boardEl, sideEl, ongoingSectionsEl, ongoingPage, doneList;
+// While linking: each task's part in it, 'member' (already in the link),
+// 'picked', 'linkable' or 'unpickable'. Empty otherwise.
+let linkRoles = new Map();
 const skeletonKeys = new WeakMap();   // sections container → the set it was built for
 let notesHandlers = null;
 
@@ -20,9 +23,14 @@ export function initBoard(handlers) {
   sectionsEl = document.getElementById('sections');
   boardEl = document.getElementById('board');
   sideEl = document.getElementById('side');
-  ongoingSectionsEl = sideEl.querySelector('[data-page="ongoing"] .side-sections');
+  ongoingPage = sideEl.querySelector('[data-page="ongoing"]');
+  ongoingSectionsEl = ongoingPage.querySelector('.side-sections');
   doneList = sideEl.querySelector('[data-page="done"] .list');
   notesHandlers = handlers;
+  // The dashed outline follows its rows when sections fold or the window resizes.
+  const follow = new ResizeObserver(() => { if (state.linking) drawAnts(); });
+  follow.observe(sectionsEl);
+  follow.observe(ongoingSectionsEl);
 }
 
 export function taskEl(id) {
@@ -148,7 +156,7 @@ function startNotesResize(e, id, notesEl) {
 
 function signature(task, pos) {
   return [
-    pos,
+    pos, linkRoles.get(task.id),
     task.updatedAt, task.text, JSON.stringify(task.bold), task.status, task.priority, task.list, task.due, state.today,
     task.notes.length > 0, task.notesHtml.length, task.notesHeight, task.notesDir, state.spellcheck, state.notesTools,
     state.selectedId === task.id, state.editingId === task.id, state.openNotes.has(task.id), state.picked.has(task.id),
@@ -179,7 +187,14 @@ function rowFor(task, pos) {
   }
   const row = el.querySelector('.row');
   row.classList.toggle('selected', state.selectedId === task.id);
-  row.classList.toggle('picked', state.picked.has(task.id));
+  const role = linkRoles.get(task.id) || '';
+  row.classList.toggle('picked', state.picked.has(task.id) || role === 'picked');
+  row.classList.toggle('link-member', role === 'member');
+  row.classList.toggle('linkable', role === 'linkable');
+  row.classList.toggle('unpickable', role === 'unpickable');
+  // While linking, the tasks already in the link show the link sign where
+  // the status circle was; the others a tick circle.
+  row.querySelector('.pick').innerHTML = role === 'member' ? ICONS.linkTasks : ICONS.check;
 
   const status = row.querySelector('.status-btn');
   status.innerHTML = task.status === 'done' ? ICONS.check : '';
@@ -343,6 +358,8 @@ const EMPTY_BOARD = {
 export function render({ animate = false } = {}) {
   const before = animate ? snapshot() : null;
   const all = [...state.tasks.values()];
+  pruneLinking(all);
+  linkRoles = rolesFor(all);
   const sections = arrangeBoard(all, state.sort, state.space);
   const ongoing = arrangeOngoing(all, state.sort, state.space);
   const done = arrangeDone(all, state.space);
@@ -370,6 +387,71 @@ export function render({ animate = false } = {}) {
     if (!state.tasks.has(id)) { el.remove(); els.delete(id); }
   }
   if (before) play(before);
+  drawAnts();
+}
+
+// ─── Linking: what each row can do, and the dashed outline ───────────────────
+// Picking stops when its first task is gone or has moved on (done, another
+// list or space); a picked task that went away or can no longer join drops out.
+function pruneLinking(all) {
+  const L = state.linking;
+  if (!L) return;
+  const o = state.tasks.get(L.origin);
+  if (!o || o.status === 'done' || (o.list || 'today') !== L.list || (o.space || 'work') !== state.space) {
+    state.linking = null;
+    return;
+  }
+  L.members = L.members.filter((id) => state.tasks.has(id));
+  L.picked = L.picked.filter((id) => canPick(all, L.origin, id)).slice(0, linkRoom(all, L.origin));
+}
+
+function rolesFor(all) {
+  const roles = new Map();
+  const L = state.linking;
+  if (!L) return roles;
+  const left = linkRoom(all, L.origin) - L.picked.length;
+  for (const t of all) {
+    roles.set(t.id, L.members.includes(t.id) ? 'member' : L.picked.includes(t.id) ? 'picked'
+      : left > 0 && canPick(all, L.origin, t.id) ? 'linkable' : 'unpickable');
+  }
+  return roles;
+}
+
+// A dashed outline that moves, 4px round the rows already in the link, drawn
+// in the panel that holds them so it scrolls with them.
+const SVG_NS = 'http://www.w3.org/2000/svg';
+export function drawAnts() {
+  const L = state.linking;
+  const panel = L ? (L.list === 'ongoing' ? ongoingPage : boardEl) : null;
+  for (const svg of pane.querySelectorAll('svg.link-ants')) if (svg.parentElement !== panel) svg.remove();
+  if (!panel) return;
+  const rows = L.members.map((id) => els.get(id)?.el.querySelector('.row')).filter((r) => r?.isConnected);
+  let svg = panel.querySelector(':scope > svg.link-ants');
+  if (!rows.length) { svg?.remove(); return; }
+  if (!svg) {
+    svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'link-ants');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.append(document.createElementNS(SVG_NS, 'rect'));
+    panel.append(svg);
+  }
+  const p = panel.getBoundingClientRect();
+  const boxes = rows.map((r) => r.getBoundingClientRect());
+  const left = Math.min(...boxes.map((b) => b.left)), top = Math.min(...boxes.map((b) => b.top));
+  const w = Math.max(...boxes.map((b) => b.right)) - left + 8, h = Math.max(...boxes.map((b) => b.bottom)) - top + 8;
+  svg.style.left = `${left - p.left - panel.clientLeft + panel.scrollLeft - 4}px`;
+  svg.style.top = `${top - p.top - panel.clientTop + panel.scrollTop - 4}px`;
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+  const rect = svg.firstChild;
+  rect.setAttribute('x', 1);
+  rect.setAttribute('y', 1);
+  rect.setAttribute('width', Math.max(0, w - 2));
+  rect.setAttribute('height', Math.max(0, h - 2));
+  rect.setAttribute('rx', 23);
+  // Rows still easing into place: draw again once they settle.
+  const moving = rows.flatMap((r) => r.closest('.task').getAnimations());
+  if (moving.length) Promise.all(moving.map((a) => a.finished.catch(() => {}))).then(drawAnts);
 }
 
 // The board's tools, level with the first heading. One button folds every
@@ -384,13 +466,41 @@ function tool(id, icon, label, title = label) {
   return b;
 }
 
+// The link tools: "Up to N more" (or "Four at most"), Link N, Cancel.
+function linkTools(root, show) {
+  const L = state.linking;
+  for (const el of root.querySelectorAll('.link-hint, .link-go, .link-cancel')) el.hidden = !show;
+  if (!show) return;
+  const left = linkRoom([...state.tasks.values()], L.origin) - L.picked.length;
+  root.querySelector('.link-hint').textContent = left > 0 ? `Up to ${left} more` : 'Four at most';
+  const n = L.members.length + L.picked.length;
+  const go = root.querySelector('.link-go');
+  go.querySelector('.tool-icon').innerHTML = ICONS.linkTasks;
+  go.querySelector('.tool-label').textContent = `Link ${n}`;
+  go.title = L.picked.length ? 'Link these tasks (Enter)' : 'Pick the tasks to link';
+  go.setAttribute('aria-label', go.title);
+  go.disabled = L.picked.length === 0;
+  const cancel = root.querySelector('.link-cancel');
+  cancel.querySelector('.tool-icon').innerHTML = ICONS.close;
+  cancel.title = 'Stop linking (Esc)';
+  cancel.setAttribute('aria-label', cancel.title);
+}
+
 function renderTools(sections) {
   for (const id of state.picked) if (!state.tasks.has(id)) state.picked.delete(id);
+  // Linking on the board: its link tools stand in for Collapse and Select.
+  // Linking ongoing projects: the tools sit at the top of the Ongoing tab.
+  const linkingHere = state.linking?.list === 'today';
+  const tools = document.getElementById('board-tools');
+  linkTools(tools, linkingHere);
+  const ongoingTools = ongoingPage.querySelector('.link-tools');
+  ongoingTools.hidden = state.linking?.list !== 'ongoing';
+  linkTools(ongoingTools, !ongoingTools.hidden);
   const keys = foldableKeys(sections);
   const allFolded = keys.length > 0 && keys.every((k) => state.collapsed.has(k));
   const fold = allFolded ? tool('fold-all-btn', '', 'Expand', 'Unfold every section')
     : tool('fold-all-btn', '', 'Collapse', 'Fold every section');
-  fold.hidden = state.selecting || keys.length === 0;
+  fold.hidden = state.selecting || linkingHere || keys.length === 0;
   const n = state.picked.size;
   const del = tool('delete-picked-btn', ICONS.trash, n ? `Delete ${n}` : 'Delete',
     n ? `Delete ${n} task${n === 1 ? '' : 's'} (⌘⌫)` : 'Pick the tasks to delete');
@@ -398,11 +508,12 @@ function renderTools(sections) {
   del.disabled = n === 0;
   if (state.selecting) tool('select-btn', ICONS.close, 'Cancel', 'Stop selecting (Esc)');
   else tool('select-btn', ICONS.select, 'Select', 'Select tasks to delete');
-  const tools = document.getElementById('board-tools');
+  document.getElementById('select-btn').hidden = linkingHere;
   tools.classList.toggle('flat', !sections.some((s) => s.status));
   // The first heading keeps clear of the tools, whatever their labels say.
   boardEl.style.setProperty('--tools-w', `${tools.offsetWidth}px`);
   pane.classList.toggle('selecting', state.selecting);
+  pane.classList.toggle('linking', !!state.linking);
 }
 
 // The keys of the board's sections that have tasks to fold.

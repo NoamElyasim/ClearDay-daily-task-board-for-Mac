@@ -3,6 +3,7 @@
 // keyboard.
 import {
   STATUSES, STATUS_LABELS, PRIORITIES, SPACES, SPACE_LABELS, toggleBold, trimRich, orderBetween, arrangeDone, dayString,
+  linkGroups, linkMates, canPick, linkRoom, planLink,
 } from '../shared/model.mjs';
 import { state, load, changed, onChange, createTask, updateTask, removeTask, restoreTask } from './state.js';
 import { initBoard, render, taskEl, textEl, visibleOrder, showSide, foldableKeys } from './board.js';
@@ -74,10 +75,12 @@ function setDrawer(open) {
 // everything finished.
 function setSide(tab, { save = true } = {}) {
   if (tab !== 'ongoing' && tab !== 'done') return;
+  const stopLinking = !!state.linking && tab !== state.side;
   state.side = tab;
   showSide(tab);
   for (const el of pane.querySelectorAll('.edge-tab')) el.classList.toggle('active', el.dataset.tab === tab);
   if (save) api.settings.set({ sidePanel: tab });
+  if (stopLinking) cancelLinking();
 }
 
 // ─── Work | Personal ─────────────────────────────────────────────────────────
@@ -100,6 +103,7 @@ function setSpace(space, { save = true, draw = true } = {}) {
     state.selectedId = null;
     state.selecting = false;
     state.picked.clear();
+    state.linking = null;
     closePopover();
   }
   state.space = space;
@@ -472,7 +476,11 @@ document.addEventListener('contextmenu', (e) => {
 }, true);
 
 // ─── Delete and undo ─────────────────────────────────────────────────────────
-const deleted = [];   // groups of ids deleted together, most recent last, for ⌘Z
+// What ⌘Z can take back, most recent last: tasks deleted together, or a link
+// just made. Each keeps what the tasks were before.
+//   { kind: 'delete', ids, was } | { kind: 'link', before }
+const undos = [];
+const snap = (t) => ({ id: t.id, status: t.status, list: t.list, space: t.space, order: t.order, link: t.link });
 
 const deleteTask = (id) => deleteTasks([id]);
 
@@ -480,22 +488,97 @@ async function deleteTasks(ids) {
   ids = ids.filter((id) => state.tasks.has(id));
   if (!ids.length) return;
   if (ids.includes(state.editingId)) cancelEdit();
+  const was = ids.map((id) => snap(state.tasks.get(id)));
   await Promise.all(ids.map((id) => taskEl(id)?.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.96)' }],
     { duration: 150, easing: 'ease-in', fill: 'forwards' }).finished.catch(() => {})));
   for (const id of ids) await removeTask(id);
   render({ animate: true });
-  deleted.push(ids);
+  const entry = { kind: 'delete', ids, was };
+  undos.push(entry);
   const message = ids.length === 1 ? 'Task deleted' : `${ids.length} tasks deleted`;
-  showToast(message, { action: 'Undo', actionTip: 'Bring it back (⌘Z)', onAction: () => undoDelete(ids) });
+  showToast(message, { action: 'Undo', actionTip: 'Bring it back (⌘Z)', onAction: () => undo(entry) });
 }
 
-async function undoDelete(group = deleted[deleted.length - 1]) {
-  if (!group) return;
-  const i = deleted.lastIndexOf(group);
-  if (i >= 0) deleted.splice(i, 1);
+// Takes back the latest entry, or the one a toast's Undo belongs to (once).
+async function undo(entry = undos[undos.length - 1]) {
+  const i = undos.lastIndexOf(entry);
+  if (!entry || i < 0) return;
+  undos.splice(i, 1);
+  if (entry.kind === 'link') return undoLink(entry.before);
   let any = false;
-  for (const id of group) if (await restoreTask(id)) any = true;
+  for (const id of entry.ids) if (await restoreTask(id)) any = true;
   if (any) render({ animate: true });
+}
+
+// The links go back first, so putting back each status changes only its own
+// task. A task deleted since is skipped.
+async function undoLink(before) {
+  const here = before.filter((b) => state.tasks.has(b.id));
+  for (const b of here) await updateTask(b.id, { link: b.link });
+  for (const b of here) await updateTask(b.id, { status: b.status, order: b.order });
+  render({ animate: true });
+}
+
+// ─── Linking: pick up to 3 more tasks to link with a row ────────────────────
+// The link button starts picking from its row (and the tasks already linked
+// with it). Picking ends with Link, Cancel or Esc; switching boards or side
+// tabs, or starting Select, stops it without linking anything.
+function startLinking(id) {
+  const task = state.tasks.get(id);
+  if (!task || task.status === 'done') return;
+  if (state.editingId) commitEdit();
+  closePopover();
+  state.linking = null;
+  state.selecting = false;
+  state.picked.clear();
+  state.selectedId = null;
+  const list = task.list || 'today';
+  if (list === 'ongoing') {
+    setSide('ongoing');
+    if (state.compact) setDrawer(true);
+  }
+  const block = linkGroups([...state.tasks.values()]).get(task.link);
+  state.linking = { origin: id, members: block ? block.map((t) => t.id) : [id], picked: [], list };
+  render();
+}
+
+function toggleLinkPick(id) {
+  const L = state.linking;
+  const all = [...state.tasks.values()];
+  const i = L.picked.indexOf(id);
+  if (i >= 0) L.picked.splice(i, 1);
+  else if (canPick(all, L.origin, id) && L.picked.length < linkRoom(all, L.origin)) L.picked.push(id);
+  else return;
+  render();
+}
+
+function cancelLinking() {
+  if (!state.linking) return;
+  state.linking = null;
+  render();
+}
+
+async function finishLinking() {
+  const L = state.linking;
+  if (!L || !L.picked.length) return;
+  const patches = planLink([...state.tasks.values()], L.origin, L.picked);
+  state.linking = null;
+  if (!patches.length) { render(); return; }
+  const before = patches.map(({ id }) => snap(state.tasks.get(id)));
+  for (const { id, patch } of patches) await updateTask(id, patch);
+  render({ animate: true });
+  const entry = { kind: 'link', before };
+  undos.push(entry);
+  const n = linkMates([...state.tasks.values()], L.origin).length + 1;
+  showToast(`${n} tasks linked`, { action: 'Undo', actionTip: 'Unlink them (⌘Z)', onAction: () => undo(entry) });
+}
+
+for (const b of document.querySelectorAll('.link-go')) b.addEventListener('click', finishLinking);
+for (const b of document.querySelectorAll('.link-cancel')) b.addEventListener('click', cancelLinking);
+
+// The row's link button. (A linked task's button opens its menu: Task 6.)
+function onLinkButton(btn, task) {
+  startLinking(task.id);
 }
 
 // ─── Select: pick several tasks, delete them together ───────────────────────
@@ -503,6 +586,7 @@ function setSelecting(on) {
   if (state.selecting === on) return;
   if (on && state.editingId) commitEdit();
   closePopover();
+  if (on) state.linking = null;
   state.selecting = on;
   state.picked.clear();
   render();
@@ -558,8 +642,12 @@ pane.addEventListener('click', (e) => {
   const id = taskNode?.dataset.id;
   const task = id && state.tasks.get(id);
 
-  // Selecting: a click anywhere on a row picks it, or unpicks it.
+  // The link tools act through their own listeners.
+  if (e.target.closest('.link-go, .link-cancel')) return;
+  // Selecting, or picking tasks to link: a click anywhere on a row picks it,
+  // or unpicks it.
   if (state.selecting && task && e.target.closest('.row')) { togglePick(id); return; }
+  if (state.linking && task && e.target.closest('.row')) { toggleLinkPick(id); return; }
   const fold = e.target.closest('.fold');
   if (fold) { toggleFold(fold.closest('.section')); return; }
   if (btn && task) {
@@ -573,6 +661,7 @@ pane.addEventListener('click', (e) => {
     else if (action === 'bold') toggleBoldFor(id);
     else if (action === 'delete') deleteTask(id);
     else if (action === 'notes') toggleNotes(id);
+    else if (action === 'link') onLinkButton(btn, task);
     return;
   }
   const sideTab = e.target.closest('.side-tab');
@@ -581,8 +670,9 @@ pane.addEventListener('click', (e) => {
   if (edgeTab) { setSide(edgeTab.dataset.tab); setDrawer(true); return; }
   if (taskNode && e.target.closest('.row')) { select(id); return; }
   if (e.target.closest('.notes')) return;
-  // Empty space: deselect, and close the compact drawer when clicking past it.
-  if (!e.target.closest('#side')) setDrawer(false);
+  // Empty space: deselect, and close the compact drawer when clicking past it
+  // (it stays open while picking tasks to link).
+  if (!e.target.closest('#side') && !state.linking) setDrawer(false);
   if (!taskNode) select(null);
 });
 
@@ -959,6 +1049,7 @@ window.addEventListener('keydown', (e) => {
     if (isPrefsOpen()) { closePrefs(); return; }
     if (state.editingId) { cancelEdit(); return; }
     if (addForm.classList.contains('open')) { closeAdd(); return; }
+    if (state.linking) { cancelLinking(); return; }
     if (state.selecting) { setSelecting(false); return; }
     if (pane.classList.contains('drawer-open')) { setDrawer(false); return; }
     select(null);
@@ -966,6 +1057,11 @@ window.addEventListener('keydown', (e) => {
   }
   if (typing(e.target) || isPrefsOpen()) return;
 
+  if (e.key === 'Enter' && state.linking) {
+    e.preventDefault();
+    finishLinking();
+    return;
+  }
   if (cmd && (e.key === 'Backspace' || e.key === 'Delete') && state.selecting) {
     e.preventDefault();
     deletePicked();
@@ -982,9 +1078,9 @@ window.addEventListener('keydown', (e) => {
     if (state.selectedId) { e.preventDefault(); deleteTask(state.selectedId); }
     return;
   }
-  if (cmd && e.key.toLowerCase() === 'z' && !e.shiftKey && deleted.length) {
+  if (cmd && e.key.toLowerCase() === 'z' && !e.shiftKey && undos.length) {
     e.preventDefault();
-    undoDelete();
+    undo();
     return;
   }
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -1069,5 +1165,5 @@ boot();
 window.cleardayDebug = {
   state, updateDate, render, changed, toggleNotes, startEdit, toggleBoldFor, setDrawer, setSide,
   openPrefs, closePrefs, popoverOpen, closePopover, setSpace,
-  openCalendarFor, calendarGoTo: (day) => calendar?.goTo(day),
+  openCalendarFor, calendarGoTo: (day) => calendar?.goTo(day), startLinking,
 };

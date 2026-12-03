@@ -314,7 +314,7 @@ svg { display: block; }
 .side-tab.active { color: var(--accent-text); }
 .side-tab .count { color: inherit; opacity: 0.6; }
 #pane.dragging .side-tab:not(.active) { outline: 1.5px dashed var(--text-faint); outline-offset: -3px; }
-.side-page { display: none; }
+.side-page { display: none; position: relative; }
 .side-page.active {
   display: block; flex: 1; min-height: 0;
   overflow-y: auto; overflow-x: hidden; scrollbar-width: thin;
@@ -331,7 +331,7 @@ svg { display: block; }
 /* The Done tab: Clear done above the list. */
 .side-tools { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .side-tools .tool-btn:not(:hover) { background: var(--bg); }
-.side-page.is-empty .side-tools { display: none; }
+.side-page.is-empty .side-tools, .side-tools[hidden] { display: none; }
 
 /* A finished ongoing project, in the Done tab, says where it came from. */
 .list-tag {
@@ -582,6 +582,9 @@ svg { display: block; }
 .tool-btn.danger { background: var(--priority-high); color: #FFFFFF; }
 .tool-btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--priority-high) 82%, #000); color: #FFFFFF; }
 .tool-btn:disabled { opacity: 0.45; }
+.tool-btn.primary { background: var(--accent); color: var(--accent-text); }
+.tool-hint { align-self: center; padding: 0 4px; font-size: 10.5px; font-weight: 500; color: var(--text-faint); white-space: nowrap; }
+.tool-hint[hidden] { display: none; }
 
 /* Selecting: a tick circle stands in for the status button, a click anywhere
    on the row picks it, and the row tools stay out of the way. */
@@ -600,6 +603,25 @@ svg { display: block; }
 .row.picked .pick svg { opacity: 1; }
 #pane.selecting .row.picked { outline: 2px solid var(--accent); outline-offset: 2px; }
 #pane.selecting .row.selected:not(.picked) { outline: none; }
+
+/* Linking: tick circles like Select mode. The tasks already in the link show
+   the link sign instead and carry a moving dashed outline; tasks that can't
+   join fade and ignore clicks. */
+#pane.linking .pick { display: grid; }
+#pane.linking .status-btn, #pane.linking .grip, #pane.linking .edit-group, #pane.linking .ctl.more { display: none; }
+#pane.linking .row * { pointer-events: none; }
+#pane.linking .row.linkable { cursor: pointer; }
+#pane.linking .row.linkable:hover .pick { transform: scale(1.12); }
+#pane.linking .row.link-member .pick { border-color: transparent; }
+#pane.linking .row.link-member .pick svg { opacity: 1; width: 16px; height: 16px; }
+#pane.linking .row.unpickable { opacity: 0.45; pointer-events: none; }
+#pane.linking .row.picked { outline: 2px solid var(--accent); outline-offset: 2px; }
+#pane.linking .row.selected:not(.picked) { outline: none; }
+#pane.linking #side-resizer { display: none; }
+svg.link-ants { position: absolute; z-index: 4; pointer-events: none; overflow: visible; }
+svg.link-ants rect { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 7 5; animation: march 0.7s linear infinite; }
+@keyframes march { to { stroke-dashoffset: -12; } }
+@media (prefers-reduced-motion: reduce) { svg.link-ants rect { animation: none; } }
 
 /* ─── Notes, attached under the row ──────────────────────────────────────── */
 .notes {

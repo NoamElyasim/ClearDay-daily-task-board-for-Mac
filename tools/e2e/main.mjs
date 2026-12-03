@@ -402,6 +402,137 @@ async function run() {
   for (const t of [vega, hub, dfend]) store.remove(t.id);
   await reload();
 
+  // ── Linked tasks: picking ──
+  {
+    const P = (text, o = {}) => store.create({ text, status: 'in_progress', ...o });
+    const vega = P('Vega section'), hub = P('Hub slide'), dfend = P('D-Fend slide', { status: 'on_hold' }), vision = P('Vision slide');
+    const andromeda = P('Andromeda deck', { list: 'ongoing' }), brand = P('Brand refresh', { list: 'ongoing' });
+    await reload();
+    const linking = () => js(`document.getElementById('pane').classList.contains('linking')`);
+    const shown = (sel) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && !e.hidden && getComputedStyle(e).display !== 'none'; })()`);
+    const hint = () => js(`document.querySelector('#board-tools .link-hint')?.textContent`);
+    const goLabel = () => js(`document.querySelector('#board-tools .link-go .tool-label')?.textContent`);
+    // A toast stays while the pointer rests on it, and in this short window it
+    // can sit over the rows being clicked: clear them first.
+    const clearToasts = () => js(`document.querySelectorAll('.toast').forEach((t) => t.remove()); 1`);
+    const startFrom = async (tid) => { await clearToasts(); await click(`${taskSel(tid)} .text`); await click(`${taskSel(tid)} .edit-group [data-action="link"]`); };
+    const unlinkAll = async (...ids) => { for (const i of ids) store.update(i, { link: null }); await reload(); };
+
+    await startFrom(vega.id);
+    const box = await js(`(() => {
+      const ants = [...document.querySelectorAll('svg.link-ants rect')];
+      if (ants.length !== 1) return { n: ants.length };
+      const a = ants[0].getBoundingClientRect(), r = document.querySelector('${taskSel(vega.id)} .row').getBoundingClientRect();
+      return { n: 1, d: [r.left - a.left, r.top - a.top, a.right - r.right, a.bottom - r.bottom].map((x) => Math.round(x * 10) / 10) }; })()`);
+    const pickOk = await js(`(() => {
+      const origin = document.querySelector('${taskSel(vega.id)} .pick');
+      const others = [...document.querySelectorAll('#sections .task')].filter((t) => t.dataset.id !== '${vega.id}');
+      return getComputedStyle(origin).display !== 'none' && origin.querySelector('svg path')?.getAttribute('d') === ${JSON.stringify(ICON_B)}
+        && others.length > 3 && others.every((t) => getComputedStyle(t.querySelector('.pick')).display !== 'none')
+        && document.querySelector('${taskSel(andromeda.id)} .row').classList.contains('unpickable'); })()`);
+    check('the link button starts picking: dashed outline, link sign, tick circles', await linking() && box.n === 1 && box.d.every((x) => x >= 3 && x <= 5) && pickOk,
+      `${JSON.stringify(box)}, picks: ${pickOk}`);
+    check('the tools read "Up to 3 more", Link disabled, and Cancel', await hint() === 'Up to 3 more' &&
+      await js(`document.querySelector('#board-tools .link-go').disabled`) && await shown('#board-tools .link-cancel') &&
+      !(await shown('#fold-all-btn')) && !(await shown('#select-btn')), `${await hint()}`);
+    await click(`${taskSel(dfend.id)} .row`);
+    check('ticking D-Fend counts it: "Up to 2 more", "Link 2"', await hint() === 'Up to 2 more' && await goLabel() === 'Link 2' &&
+      await js(`document.querySelector('${taskSel(dfend.id)} .row').classList.contains('picked')`), `${await hint()} / ${await goLabel()}`);
+    const dfendOrder = task(dfend.id).order;
+    await click('#board-tools .link-go');
+    await sleep(300);
+    check('Link joins them: one id, D-Fend under Vega, Vega\'s status', !(await linking()) && !!task(vega.id).link && task(dfend.id).link === task(vega.id).link &&
+      task(dfend.id).status === 'in_progress' &&
+      await js(`document.querySelector('${taskSel(vega.id)}').nextElementSibling === document.querySelector('${taskSel(dfend.id)}')`) &&
+      await js(`[...document.querySelectorAll('.toast span')].some((s) => s.textContent === '2 tasks linked')`), JSON.stringify([task(vega.id).link, task(dfend.id).link, task(dfend.id).status]));
+    await key('z', ['meta']);
+    await sleep(400);
+    check('⌘Z undoes the link and D-Fend\'s status', task(vega.id).link === null && task(dfend.id).link === null &&
+      task(dfend.id).status === 'on_hold' && task(dfend.id).order === dfendOrder, JSON.stringify(task(dfend.id)));
+
+    await startFrom(vega.id);
+    await click(`${taskSel(hub.id)} .row`);
+    await key('Escape');
+    check('Esc stops picking and links nothing', !(await linking()) && task(vega.id).link === null && task(hub.id).link === null);
+
+    await startFrom(vega.id);
+    await click(`${taskSel(hub.id)} .row`);
+    await key('Enter');
+    await sleep(300);
+    check('Enter links once a task is ticked', !(await linking()) && !!task(vega.id).link && task(hub.id).link === task(vega.id).link);
+    await unlinkAll(vega.id, hub.id);
+
+    await startFrom(vega.id);
+    for (const t of [hub, dfend, vision]) await click(`${taskSel(t.id)} .row`);
+    check('four at most: the other circles fade and the hint says "Four at most"', await hint() === 'Four at most' && await goLabel() === 'Link 4' &&
+      await js(`document.querySelector('${taskSel(id)} .row').classList.contains('unpickable')`), `${await hint()} / ${await goLabel()}`);
+    await key('Escape');
+
+    await startFrom(vega.id);
+    await click('.space-opt[data-space="personal"]');
+    check('switching to Personal stops picking', !(await linking()) && await js(`cleardayDebug.state.linking === null`));
+    await click('.space-opt[data-space="work"]');
+    await sleep(300);
+
+    await startFrom(vega.id);
+    await click(`${taskSel(hub.id)} .row`);
+    await click(`${taskSel(dfend.id)} .row`);
+    store.remove(hub.id);
+    await reload();
+    const afterOne = [await linking(), await hint(), await goLabel()];
+    store.remove(vega.id);
+    await reload();
+    check('a task deleted while picking drops out; deleting the first one stops picking',
+      JSON.stringify(afterOne) === '[true,"Up to 2 more","Link 2"]' && !(await linking()), JSON.stringify(afterOne));
+    store.restore(hub.id);
+    store.restore(vega.id);
+    await reload();
+
+    await startFrom(vega.id);
+    await click(`${taskSel(dfend.id)} .row`);
+    await key('Enter');
+    await sleep(300);
+    const linkId = task(vega.id).link;
+    store.remove(dfend.id);
+    await reload();
+    await key('z', ['meta']);
+    await sleep(400);
+    check('undo of a link skips a task deleted since', !!linkId && task(vega.id).link === null && !task(dfend.id), JSON.stringify(task(vega.id)));
+    store.restore(dfend.id);
+    await unlinkAll(dfend.id);
+
+    await click('.side-tab[data-tab="ongoing"]');
+    await startFrom(andromeda.id);
+    check('linking in Ongoing puts the tools at the top of the Ongoing tab', await linking() &&
+      await shown('.side-page[data-page="ongoing"] .link-tools') && !(await shown('#board-tools .link-go')) &&
+      await js(`document.querySelector('.side-page[data-page="ongoing"] .link-tools .link-hint').textContent`) === 'Up to 3 more' &&
+      await js(`document.querySelector('${taskSel(vega.id)} .row').classList.contains('unpickable')`));
+    await click('#select-btn');
+    check('opening Select stops picking', !(await linking()) && await js(`document.getElementById('pane').classList.contains('selecting')`));
+    await key('Escape');
+
+    win.setSize(480, 560);
+    await sleep(600);
+    await click('.edge-tab[data-tab="ongoing"]');
+    await sleep(300);
+    await js(`cleardayDebug.startLinking(${JSON.stringify(andromeda.id)}); 1`);
+    await sleep(200);
+    await click(`${taskSel(brand.id)} .row`);
+    const drawerOpen = await js(`document.getElementById('pane').classList.contains('drawer-open')`);
+    const brandPicked = await js(`document.querySelector('${taskSel(brand.id)} .row').classList.contains('picked')`);
+    await click('.side-page[data-page="ongoing"] .link-go');
+    await sleep(300);
+    check('in the narrow window the Ongoing drawer stays open while picking', drawerOpen && brandPicked &&
+      !!task(andromeda.id).link && task(brand.id).link === task(andromeda.id).link, JSON.stringify([drawerOpen, brandPicked]));
+    await key('Escape');
+    win.setSize(780, 560);
+    await sleep(600);
+    for (const t of [vega, hub, dfend, vision, andromeda, brand]) store.remove(t.id);
+    await reload();
+    wc.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 });
+    await clearToasts();
+  }
+
   // ── Edit (double-click), Esc cancels, Enter saves ──
   check('the row has no pencil: double-click edits', await js(`!document.querySelector('${taskSel(id)} [data-action="edit"]')`));
   await click(`${taskSel(id)} .text`, 2);

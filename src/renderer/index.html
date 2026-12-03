@@ -60,8 +60,12 @@
 
   <main id="main">
     <section id="board" class="panel" aria-label="Board">
-      <!-- Level with the first heading: fold every section, and pick tasks to delete. -->
+      <!-- Level with the first heading: fold every section, and pick tasks to delete.
+           While linking tasks on the board, the link tools stand in. -->
       <div id="board-tools">
+        <span class="tool-hint link-hint" hidden></span>
+        <button class="tool-btn primary link-go" hidden><span class="tool-icon"></span><span class="tool-label"></span></button>
+        <button class="tool-btn link-cancel" hidden><span class="tool-icon"></span><span class="tool-label">Cancel</span></button>
         <button id="fold-all-btn" class="tool-btn"><span class="tool-icon"></span><span class="tool-label"></span></button>
         <button id="delete-picked-btn" class="tool-btn danger"><span class="tool-icon"></span><span class="tool-label"></span></button>
         <button id="select-btn" class="tool-btn"><span class="tool-icon"></span><span class="tool-label"></span></button>
@@ -81,6 +85,12 @@
         </button>
       </div>
       <div class="side-page" data-page="ongoing">
+        <!-- Linking ongoing projects: the link tools, above the first heading. -->
+        <div class="side-tools link-tools" hidden>
+          <span class="tool-hint link-hint"></span>
+          <button class="tool-btn primary link-go"><span class="tool-icon"></span><span class="tool-label"></span></button>
+          <button class="tool-btn link-cancel"><span class="tool-icon"></span><span class="tool-label">Cancel</span></button>
+        </div>
         <div class="side-sections"></div>
         <div class="empty">No ongoing projects yet.<br>With this tab open, add one above.</div>
       </div>

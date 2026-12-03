@@ -9,6 +9,7 @@ export const state = {
   selectedId: null,
   selecting: false,       // picking tasks to delete together
   picked: new Set(),      // the ids picked while selecting
+  linking: null,          // picking tasks to link: { origin, members, picked, list } (app.js startLinking)
   editingId: null,
   openNotes: new Set(),   // the id whose notes panel is open (one at most)
   collapsed: new Set(),   // folded sections (board and Ongoing tab), as 'list:status' keys
