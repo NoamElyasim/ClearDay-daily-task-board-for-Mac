@@ -331,6 +331,7 @@ svg { display: block; }
 /* The Done tab: Clear done above the list. */
 .side-tools { display: flex; justify-content: flex-end; margin: 0 0 8px; }
 .side-tools .tool-btn:not(:hover) { background: var(--bg); }
+.side-tools .tool-btn.primary:not(:hover) { background: var(--accent); }
 .side-page.is-empty .side-tools, .side-tools[hidden] { display: none; }
 
 /* A finished ongoing project, in the Done tab, says where it came from. */

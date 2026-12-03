@@ -536,6 +536,20 @@ export function ordersBetween(before, after, n) {
   return Array.from({ length: n }, (_, i) => before + step * (i + 1));
 }
 
+// n orders for a drop between two shown neighbours. A neighbour inside a
+// block counts at the block's place (its first task's order), where gathering
+// shows it, so the drop lands where it was let go.
+export function dropOrders(tasks, memberIds, prevId, nextId) {
+  const groups = linkGroups(tasks);
+  const at = (id) => {
+    const t = tasks.find((x) => x.id === id);
+    return t ? (groups.get(t.link)?.[0] ?? t).order : null;
+  };
+  let lo = at(prevId), hi = at(nextId);
+  if (lo != null && hi != null && lo > hi) [lo, hi] = [hi, lo];
+  return ordersBetween(lo, hi, memberIds.length);
+}
+
 // ─── Linking: what can be picked, and the patches for link, unlink, drop ────
 
 // A task can join the origin's link if it is live, not done, in the same list

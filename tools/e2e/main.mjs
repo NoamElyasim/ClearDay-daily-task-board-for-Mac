@@ -503,10 +503,16 @@ async function run() {
 
     await click('.side-tab[data-tab="ongoing"]');
     await startFrom(andromeda.id);
+    check('the Ongoing tab\'s Link button is filled with the accent', await js(`getComputedStyle(document.querySelector('.side-page[data-page="ongoing"] .link-go')).backgroundColor`) === await cssColor('--accent'),
+      await js(`getComputedStyle(document.querySelector('.side-page[data-page="ongoing"] .link-go')).backgroundColor`));
     check('linking in Ongoing puts the tools at the top of the Ongoing tab', await linking() &&
       await shown('.side-page[data-page="ongoing"] .link-tools') && !(await shown('#board-tools .link-go')) &&
       await js(`document.querySelector('.side-page[data-page="ongoing"] .link-tools .link-hint').textContent`) === 'Up to 3 more' &&
       await js(`document.querySelector('${taskSel(vega.id)} .row').classList.contains('unpickable')`));
+    await click('.side-tab[data-tab="done"]');
+    check('switching the side tab stops picking', !(await linking()) && await js(`cleardayDebug.state.linking === null`));
+    await click('.side-tab[data-tab="ongoing"]');
+    await startFrom(andromeda.id);
     await click('#select-btn');
     check('opening Select stops picking', !(await linking()) && await js(`document.getElementById('pane').classList.contains('selecting')`));
     await key('Escape');
@@ -689,6 +695,25 @@ async function run() {
     const holdUp = await onHold();
     check('dragging the second task up moves the block, in its own order', holdUp.indexOf(dfend.id) === holdUp.indexOf(vega.id) + 1 &&
       holdUp.indexOf(dfend.id) < holdUp.indexOf(p1.id) && await joined(vega.id, dfend.id), JSON.stringify(holdUp.map((x) => task(x)?.text)));
+    {
+      // Onto the Done list between done tasks whose orders run 9 then 3: the
+      // block is finished and keeps its own order.
+      const t3 = store.create({ text: 'Done three', status: 'done' });
+      const t9 = store.create({ text: 'Done nine', status: 'done' });
+      store.update(t3.id, { order: 3 });
+      store.update(t9.id, { order: 9 });
+      await reload();
+      await click('.side-tab[data-tab="done"]');
+      const orders = [task(vega.id).order, task(dfend.id).order];
+      await dragTo(vega.id, `${taskSel(t3.id)} .row`, 6);
+      check('a block dropped onto Done is finished and keeps its order', task(vega.id).status === 'done' && task(dfend.id).status === 'done' &&
+        JSON.stringify([task(vega.id).order, task(dfend.id).order]) === JSON.stringify(orders) && await joined(vega.id, dfend.id),
+        JSON.stringify([orders, task(vega.id).order, task(dfend.id).order, task(vega.id).status]));
+      store.update(vega.id, { status: 'on_hold' });
+      for (const t of [t3, t9]) store.remove(t.id);
+      await reload();
+      await click('.side-tab[data-tab="ongoing"]');
+    }
     win.setSize(780, 560);
     await sleep(400);
 

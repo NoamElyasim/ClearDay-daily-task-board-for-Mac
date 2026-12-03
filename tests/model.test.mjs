@@ -6,7 +6,7 @@ import {
   attachmentFiles, plainToHtml, ATT_FILE, SPACES,
   isDay, dayString, addDays, dueLabel, longDay, weekdayOf, monthGrid,
   TOMBSTONE_TTL_MS, uuid, applyLinked, linkMates, linkGroups, LINK_MAX, LINKED_FIELDS,
-  gatherLinks, linkPositions, ordersBetween, canPick, linkRoom, planLink, planUnlink, dropSlot,
+  gatherLinks, linkPositions, ordersBetween, canPick, linkRoom, planLink, planUnlink, dropSlot, dropOrders,
 } from '../src/shared/model.mjs';
 
 test('normalizeRanges sorts, merges, clamps and drops empty ranges', () => {
@@ -435,4 +435,20 @@ test('dropSlot: a drop inside another block lands after it', () => {
   const [x, a, b, y] = ['x', 'a', 'b', 'y'].map((text, i) => ({ ...createTask({ text, order: i }), link: text === 'a' || text === 'b' ? L : null }));
   assert.deepEqual(dropSlot([x, a, b, y], a.id, b.id, linkGroups([x, a, b, y])), { prevId: b.id, nextId: y.id });
   assert.deepEqual(dropSlot([x, a, b, y], x.id, a.id, linkGroups([x, a, b, y])), { prevId: x.id, nextId: a.id });
+});
+
+test('dropOrders: a neighbour inside a block counts at the block\'s place', () => {
+  // A and C linked (orders 1, 3); B, unlinked at 2, shows after the block: A C B X.
+  const L = uuid(), L2 = uuid();
+  const mk = (text, order, link = null) => ({ ...createTask({ text, order }), link });
+  const A = mk('A', 1, L), B = mk('B', 2), C = mk('C', 3, L), X = mk('X', 4);
+  const names = (ts) => arrangeBoard(ts, 'manual')[0].tasks.map((t) => t.text);
+  const place = (ts, ids, orders) => ts.map((t) => (ids.includes(t.id) ? { ...t, order: orders[ids.indexOf(t.id)] } : t));
+  const tasks = [A, B, C, X];
+  assert.deepEqual(names(tasks), ['A', 'C', 'B', 'X']);
+  assert.deepEqual(names(place(tasks, [X.id], dropOrders(tasks, [X.id], C.id, B.id))), ['A', 'C', 'X', 'B']);
+  // A linked pair dropped in the same slot lands there, in its own order.
+  const D1 = mk('D1', 5, L2), D2 = mk('D2', 6, L2);
+  const all = [...tasks, D1, D2];
+  assert.deepEqual(names(place(all, [D1.id, D2.id], dropOrders(all, [D1.id, D2.id], C.id, B.id))), ['A', 'C', 'D1', 'D2', 'B', 'X']);
 });

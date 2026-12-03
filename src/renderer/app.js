@@ -3,7 +3,7 @@
 // keyboard.
 import {
   STATUSES, STATUS_LABELS, PRIORITIES, SPACES, SPACE_LABELS, toggleBold, trimRich, arrangeDone, dayString,
-  linkGroups, linkMates, canPick, linkRoom, planLink, planUnlink, ordersBetween, dropSlot,
+  linkGroups, linkMates, canPick, linkRoom, planLink, planUnlink, dropOrders, dropSlot,
 } from '../shared/model.mjs';
 import { state, load, changed, onChange, createTask, updateTask, removeTask, restoreTask } from './state.js';
 import { initBoard, render, taskEl, textEl, visibleOrder, showSide, foldableKeys } from './board.js';
@@ -1057,6 +1057,13 @@ initDnd(pane, {
     // in To Do, any other keeps its status.
     const status = listStatus || (task.status === 'done' ? 'todo' : task.status);
     const toList = listStatus === 'done' ? task.list : list === 'ongoing' ? 'ongoing' : 'today';
+    // The Done list sorts by when tasks were finished, so a drop there only
+    // finishes the task (and its block), and every order stays as it was.
+    if (listStatus === 'done') {
+      await updateTask(id, { list: toList, status });
+      render({ animate: true });
+      return;
+    }
     // A linked task brings its block, in its own order. A drop inside another
     // block lands after that block.
     const all = [...state.tasks.values()];
@@ -1065,7 +1072,7 @@ initDnd(pane, {
     const host = (prevId && taskEl(prevId)?.parentElement) || (nextId && taskEl(nextId)?.parentElement);
     const around = host ? [...host.children].map((el) => state.tasks.get(el.dataset.id)).filter((t) => t && !members.includes(t.id)) : [];
     ({ prevId, nextId } = dropSlot(around, prevId, nextId, groups));
-    const orders = ordersBetween(state.tasks.get(prevId)?.order ?? null, state.tasks.get(nextId)?.order ?? null, members.length);
+    const orders = dropOrders(all, members, prevId, nextId);
     await updateTask(id, { list: toList, status, order: orders[members.indexOf(id)] });
     for (const [i, m] of members.entries()) if (m !== id) await updateTask(m, { order: orders[i] });
     render({ animate: true });

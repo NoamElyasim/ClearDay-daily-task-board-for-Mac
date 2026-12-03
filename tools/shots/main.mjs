@@ -170,6 +170,17 @@ const linkPick = async (js) => {
   const slide = await withLinks(js, { link: false });
   await js(`cleardayDebug.startLinking(${deckId}); document.querySelector('.task[data-id="${slide}"] .row').click(); 1`);
 };
+// Picking in the Ongoing tab, from its first project, the next one ticked.
+const linkPickOngoing = async (js) => {
+  await withDues(js);
+  await js(`(async () => {
+    document.querySelector('.side-tab[data-tab="ongoing"]').click();
+    await new Promise((r) => setTimeout(r, 300));
+    const rows = [...document.querySelectorAll('.side-page[data-page="ongoing"] .task')];
+    cleardayDebug.startLinking(rows[0].dataset.id);
+    document.querySelector('.task[data-id="' + rows[1].dataset.id + '"] .row').click();
+    return 1; })()`);
+};
 // The link menu open on the second task, its block lit.
 const linkMenu = async (js) => {
   await withDues(js);
@@ -196,6 +207,8 @@ const RTL_NOTE = 'לבדוק את השקפים 4–7\nלבקש מבן את תמ�
 const SHOTS = {
   'link-pick-light': { theme: 'light', width: 780, height: 560, setup: linkPick },
   'link-pick-dark': { theme: 'dark', width: 780, height: 560, setup: linkPick },
+  'link-pick-ongoing-light': { theme: 'light', width: 780, height: 560, setup: linkPickOngoing },
+  'link-pick-ongoing-dark': { theme: 'dark', width: 780, height: 560, setup: linkPickOngoing },
   'linked-light': { theme: 'light', width: 780, height: 560, setup: async (js) => { await withDues(js); await withLinks(js); } },
   'linked-dark': { theme: 'dark', width: 780, height: 560, setup: async (js) => { await withDues(js); await withLinks(js); } },
   'link-menu-light': { theme: 'light', width: 780, height: 560, setup: linkMenu },
