@@ -5,7 +5,7 @@ import {
   createTask, applyPatch, validateTask, migrate, arrangeBoard, arrangeOngoing, arrangeDone, orderBetween, nextOrder,
   attachmentFiles, plainToHtml, ATT_FILE, SPACES,
   isDay, dayString, addDays, dueLabel, longDay, weekdayOf, monthGrid,
-  TOMBSTONE_TTL_MS,
+  TOMBSTONE_TTL_MS, uuid, applyLinked, linkMates, linkGroups, LINK_MAX, LINKED_FIELDS,
 } from '../src/shared/model.mjs';
 
 test('normalizeRanges sorts, merges, clamps and drops empty ranges', () => {
@@ -317,4 +317,59 @@ test('tasks carry a due day, validated', () => {
   assert.equal(validateTask({ ...t, due: 'junk' }).due, null);
   const old = { ...t }; delete old.due;
   assert.equal(migrate({ tasks: [old] }).tasks[0].due, null);
+});
+
+// ─── Linked tasks ────────────────────────────────────────────────────────────
+
+test('link: a UUID or null; anything else reads as null', () => {
+  const t = createTask({ text: 'a' });
+  assert.equal(t.link, null);
+  const id = uuid();
+  assert.equal(applyPatch(t, { link: id }).link, id);
+  assert.equal(applyPatch(t, { link: 'nope' }).link, null);
+  assert.equal(validateTask({ ...t, link: 42 }).link, null);
+  assert.equal(validateTask({ ...t, link: id }).link, id);
+  assert.equal(LINK_MAX, 4);
+  assert.deepEqual(LINKED_FIELDS, ['status', 'list', 'space']);
+});
+
+test('applyLinked: status, list and space go to the whole link, at one moment', () => {
+  const L = uuid();
+  const [a, b, c] = ['A', 'B', 'C'].map((text, i) => ({ ...createTask({ text, status: 'in_progress', order: i }), link: i < 2 ? L : null }));
+  const { tasks, changed } = applyLinked([a, b, c], a.id, { status: 'done' }, 1000);
+  assert.deepEqual(changed.map((t) => t.id), [a.id, b.id]);
+  assert.ok(tasks.filter((t) => t.link === L).every((t) => t.status === 'done' && t.doneAt === new Date(1000).toISOString()));
+  assert.equal(tasks.find((t) => t.id === c.id).status, 'in_progress');
+  const moved = applyLinked(tasks, b.id, { list: 'ongoing', space: 'personal' }).tasks;
+  assert.ok(moved.filter((t) => t.link === L).every((t) => t.list === 'ongoing' && t.space === 'personal'));
+});
+
+test('applyLinked: priority, due, text and notes stay per task', () => {
+  const L = uuid();
+  const [a, b] = ['A', 'B'].map((text) => ({ ...createTask({ text }), link: L }));
+  const { tasks, changed } = applyLinked([a, b], a.id, { priority: 'high', due: '2026-12-09', text: 'A2' });
+  assert.equal(changed.length, 1);
+  assert.equal(tasks[1].priority, null);
+  assert.equal(tasks[1].due, null);
+});
+
+test('applyLinked: one live task left reads as unlinked; a bad status does not spread', () => {
+  const L = uuid();
+  const [a, b] = ['A', 'B'].map((text) => ({ ...createTask({ text }), link: L }));
+  const gone = { ...b, deletedAt: new Date().toISOString() };
+  assert.deepEqual(linkMates([a, gone], a.id), []);
+  assert.equal(linkGroups([a, gone]).size, 0);
+  assert.equal(applyLinked([a, b], a.id, { status: 'bogus' }).changed.length, 1);
+});
+
+test('applyLinked: a restored task takes its link\'s current status, list and space', () => {
+  const L = uuid();
+  const [a, b] = ['A', 'B'].map((text) => ({ ...createTask({ text, status: 'todo' }), link: L }));
+  const deleted = { ...b, deletedAt: new Date().toISOString() };
+  const moved = { ...a, status: 'done', list: 'ongoing', space: 'personal' };
+  const back = applyLinked([moved, deleted], b.id, { deletedAt: null }).changed[0];
+  assert.deepEqual([back.status, back.list, back.space, back.link], ['done', 'ongoing', 'personal', L]);
+  // With no live mate it comes back as it was, keeping its link.
+  const alone = applyLinked([{ ...moved, deletedAt: 'x' }, deleted], b.id, { deletedAt: null }).changed[0];
+  assert.deepEqual([alone.status, alone.link], ['todo', L]);
 });

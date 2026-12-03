@@ -218,6 +218,7 @@ export function createTask({ text = '', bold = [], status = 'todo', priority = n
     updatedAt: ts,
     doneAt: status === 'done' ? ts : null,
     deletedAt: null,
+    link: null,
   };
 }
 
@@ -288,7 +289,7 @@ function keepAttachments(notes, oldHtml) {
 // note with its formatting (bold, underline, strikethrough, sizes, bullets,
 // links, attachments), already cleaned by the editor. Setting notes alone
 // clears the formatting, but keeps any attachments.
-const EDITABLE = ['text', 'bold', 'status', 'priority', 'list', 'space', 'due', 'notes', 'notesHtml', 'notesHeight', 'notesDir', 'order', 'deletedAt'];
+const EDITABLE = ['text', 'bold', 'status', 'priority', 'list', 'space', 'due', 'notes', 'notesHtml', 'notesHeight', 'notesDir', 'order', 'deletedAt', 'link'];
 
 // Applies a partial update. Unknown keys are dropped and every field is
 // validated, so a bad patch from either side can never corrupt the store.
@@ -313,12 +314,73 @@ export function applyPatch(task, patch, now = Date.now()) {
   next.notesHeight = clampNotesHeight(next.notesHeight);
   if (!Number.isFinite(next.order)) next.order = task.order;
   if (next.deletedAt !== null && typeof next.deletedAt !== 'string') next.deletedAt = task.deletedAt;
+  // A bad link reads as none: a task unlinked by mistake is safer than a stuck one.
+  next.link = asLink(next.link);
   next.updatedAt = nowIso(now);
   // When it was finished, for the Done tab's order: set on becoming done,
   // cleared on leaving it, kept through any other edit.
   if (next.status !== 'done') next.doneAt = null;
   else if (task.status !== 'done' || !task.doneAt) next.doneAt = next.updatedAt;
   return next;
+}
+
+// ─── Linked tasks ────────────────────────────────────────────────────────────
+// Linked tasks share a `link` id (a UUID). They always share status, list and
+// space, so a change to one of those reaches every live task in the link, and
+// the board shows them as one block. Everything else stays per task. A link
+// needs 2 live tasks: a task whose mates are all deleted shows as unlinked,
+// but keeps its id, so Undo after a delete rejoins the link.
+export const LINK_MAX = 4;
+export const LINKED_FIELDS = ['status', 'list', 'space'];
+const LINK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const asLink = (v) => (typeof v === 'string' && LINK_ID.test(v) ? v : null);
+
+// link id → its live tasks in drag order, for links with 2 or more.
+export function linkGroups(tasks) {
+  const all = new Map();
+  for (const t of tasks) {
+    if (t.deletedAt || !t.link) continue;
+    if (!all.has(t.link)) all.set(t.link, []);
+    all.get(t.link).push(t);
+  }
+  const groups = new Map();
+  for (const [id, list] of all) if (list.length >= 2) groups.set(id, list.sort(byOrder));
+  return groups;
+}
+
+// The other live tasks in this task's link; none when it is unlinked.
+export function linkMates(tasks, id) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t?.link) return [];
+  return tasks.filter((x) => x.id !== id && !x.deletedAt && x.link === t.link).sort(byOrder);
+}
+
+// applyPatch for one task, carried across its link: status, list and space go
+// to every live mate at the same moment. A deleted task brought back takes its
+// link's current status, list and space, so linked tasks never drift apart.
+//   → { tasks (a new array), changed (the named task first, then each mate
+//       that actually changed) }
+export function applyLinked(tasks, id, patch, now = Date.now()) {
+  const target = tasks.find((t) => t.id === id);
+  if (!target) return { tasks, changed: [] };
+  let next = applyPatch(target, patch, now);
+  const mates = next.link ? tasks.filter((t) => t.id !== id && !t.deletedAt && t.link === next.link) : [];
+  const changed = [];
+  if (target.deletedAt && 'deletedAt' in patch && patch.deletedAt === null && mates.length) {
+    const [m] = mates;
+    next = applyPatch(target, { ...patch, status: m.status, list: m.list, space: m.space }, now);
+    if (next.status === 'done' && m.doneAt) next.doneAt = m.doneAt;
+  } else if (!next.deletedAt && LINKED_FIELDS.some((k) => k in patch)) {
+    const shared = {};
+    for (const k of LINKED_FIELDS) if (k in patch) shared[k] = next[k];
+    for (const m of mates) {
+      if (LINKED_FIELDS.every((k) => !(k in shared) || m[k] === shared[k])) continue;
+      changed.push(applyPatch(m, shared, now));
+    }
+  }
+  changed.unshift(next);
+  const byId = new Map(changed.map((t) => [t.id, t]));
+  return { tasks: tasks.map((t) => byId.get(t.id) || t), changed };
 }
 
 export function clampNotesHeight(h) {
@@ -353,6 +415,7 @@ export function validateTask(raw) {
       : Number.isFinite(Date.parse(raw.doneAt)) ? new Date(Date.parse(raw.doneAt)).toISOString()
       : Number.isFinite(updated) ? new Date(updated).toISOString() : createdAt,
     deletedAt: typeof raw.deletedAt === 'string' ? raw.deletedAt : null,
+    link: asLink(raw.link),
   };
 }
 
