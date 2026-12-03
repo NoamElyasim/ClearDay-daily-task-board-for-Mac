@@ -8,7 +8,7 @@
 import { app } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { migrate, createTask, applyPatch, nextOrder } from '../shared/model.mjs';
+import { migrate, createTask, applyLinked, nextOrder } from '../shared/model.mjs';
 
 const FILE = path.join(app.getPath('userData'), 'tasks.json');
 const WRITE_DELAY_MS = 300;
@@ -70,13 +70,15 @@ export function create(fields) {
   return task;
 }
 
+// A status, list or space change reaches every task linked with this one; the
+// named task comes back.
 export function update(id, patch) {
   const d = load();
-  const i = d.tasks.findIndex((t) => t.id === id);
-  if (i < 0) return null;
-  d.tasks[i] = applyPatch(d.tasks[i], patch);
+  const r = applyLinked(d.tasks, id, patch);
+  if (!r.changed.length) return null;
+  d.tasks = r.tasks;
   scheduleWrite();
-  return d.tasks[i];
+  return r.changed[0];
 }
 
 export function remove(id) {

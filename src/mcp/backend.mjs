@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { migrate, createTask, applyPatch, nextOrder } from '../shared/model.mjs';
+import { migrate, createTask, applyLinked, nextOrder } from '../shared/model.mjs';
 
 export function userDataDir() {
   return process.env.CLEARDAY_USER_DATA || path.join(os.homedir(), 'Library', 'Application Support', 'ClearDay');
@@ -76,12 +76,13 @@ export function fileBackend(dir = userDataDir()) {
     fs.renameSync(tmp, file);
   };
   const change = (id, patch) => {
+    // The same link rule as the app's store.
     const data = read();
-    const i = data.tasks.findIndex((t) => t.id === id);
-    if (i < 0) return null;
-    data.tasks[i] = applyPatch(data.tasks[i], patch);
+    const r = applyLinked(data.tasks, id, patch);
+    if (!r.changed.length) return null;
+    data.tasks = r.tasks;
     write(data);
-    return data.tasks[i];
+    return r.changed[0];
   };
   return {
     kind: 'file',

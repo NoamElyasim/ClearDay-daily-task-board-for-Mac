@@ -1,7 +1,7 @@
 // The tools ClearDay offers Claude or Codex over MCP, independent of transport and
 // storage: each takes its arguments and a backend with list / create /
 // update / remove, and returns text for the assistant plus the data behind it.
-import { STATUSES, STATUS_LABELS, LISTS, SPACES, SPACE_LABELS, isDay, dayString, dueLabel, longDay, weekdayOf } from '../shared/model.mjs';
+import { STATUSES, STATUS_LABELS, LISTS, SPACES, SPACE_LABELS, LINKED_FIELDS, isDay, dayString, dueLabel, longDay, weekdayOf, linkMates } from '../shared/model.mjs';
 
 const PRIORITY_IN = { high: 'high', medium: 'medium', none: null };
 const LIST_NAMES = { today: 'Today', ongoing: 'Ongoing' };
@@ -83,7 +83,12 @@ const brief = (t) => ({
 // a finished task is never late.
 const late = (t, today) => t.status !== 'done' && dueLabel(t.due, today).state === 'late';
 const dueText = (t, today) => t.due ? ` · due ${t.due} (${late(t, today) ? 'late' : weekdayOf(t.due)})` : '';
-const line = (t, today) => `- [${t.id.slice(0, 8)}] ${t.text} · ${STATUS_LABELS[t.status]}${t.priority ? ` · ${t.priority} priority` : ''}${dueText(t, today)}${t.notes ? ' · has notes' : ''}`;
+// all: every live task, to name the ones this task is linked with.
+const linkedText = (t, all) => {
+  const mates = all ? linkMates(all, t.id) : [];
+  return mates.length ? ` · linked with ${mates.map((m) => `[${m.id.slice(0, 8)}]`).join(', ')}` : '';
+};
+const line = (t, today, all) => `- [${t.id.slice(0, 8)}] ${t.text} · ${STATUS_LABELS[t.status]}${t.priority ? ` · ${t.priority} priority` : ''}${dueText(t, today)}${t.notes ? ' · has notes' : ''}${linkedText(t, all)}`;
 
 // Where a task lives: "Work · Today".
 const place = (t) => `${SPACE_LABELS[t.space || 'work']} · ${LIST_NAMES[t.list || 'today']}`;
@@ -117,7 +122,8 @@ export async function callTool(name, args = {}, backend, now = Date.now()) {
       check('list', which, ['today', 'ongoing', 'all']);
       check('space', where, [...SPACES, 'all']);
       check('status', args.status, STATUSES);
-      const tasks = (await backend.list())
+      const every = await backend.list();
+      const tasks = every
         .filter((t) => where === 'all' || (t.space || 'work') === where)
         .filter((t) => which === 'all' || (t.list || 'today') === which)
         .filter((t) => !args.status || t.status === args.status);
@@ -131,7 +137,7 @@ export async function callTool(name, args = {}, backend, now = Date.now()) {
         for (const l of lists) {
           const mine = board.filter((t) => (t.list || 'today') === l);
           parts.push(`${SPACE_LABELS[sp]} · ${LIST_NAMES[l]} (${mine.length})`);
-          for (const s of STATUSES) for (const t of mine.filter((x) => x.status === s)) parts.push(line(t, today));
+          for (const s of STATUSES) for (const t of mine.filter((x) => x.status === s)) parts.push(line(t, today, every));
         }
       }
       // Today's date first, so the assistant can turn "Friday" into a day.
@@ -174,7 +180,11 @@ export async function callTool(name, args = {}, backend, now = Date.now()) {
       if (!Object.keys(patch).length) return { text: `Nothing to change:\n${line(t, today)}`, data: brief(t) };
       const n = await backend.update(t.id, patch);
       const moved = n.list !== t.list || (n.space || 'work') !== (t.space || 'work');
-      return { text: `Updated:\n${line(n, today)}${moved ? ` (moved to ${place(n)})` : ''}`, data: brief(n) };
+      // Status, list and space reach the tasks linked with this one: say which.
+      const after = await backend.list();
+      const mates = LINKED_FIELDS.some((k) => k in patch) ? linkMates(after, n.id) : [];
+      const also = mates.length ? `\nAlso changed (linked): ${mates.map((m) => `[${m.id.slice(0, 8)}] ${m.text}`).join(', ')}` : '';
+      return { text: `Updated:\n${line(n, today, after)}${moved ? ` (moved to ${place(n)})` : ''}${also}`, data: brief(n) };
     }
     case 'delete_task': {
       const t = find(await backend.list(), args.id);
@@ -184,9 +194,10 @@ export async function callTool(name, args = {}, backend, now = Date.now()) {
     case 'search_tasks': {
       const q = String(args.query || '').trim().toLowerCase();
       if (!q) throw new Error('query is required');
-      const hits = (await backend.list()).filter((t) => t.text.toLowerCase().includes(q) || (t.notes || '').toLowerCase().includes(q));
+      const every = await backend.list();
+      const hits = every.filter((t) => t.text.toLowerCase().includes(q) || (t.notes || '').toLowerCase().includes(q));
       return {
-        text: hits.length ? hits.map((t) => `${line(t, today)} · ${place(t)}`).join('\n') : `No tasks match "${args.query}".`,
+        text: hits.length ? hits.map((t) => `${line(t, today, every)} · ${place(t)}`).join('\n') : `No tasks match "${args.query}".`,
         data: hits.map(brief),
       };
     }

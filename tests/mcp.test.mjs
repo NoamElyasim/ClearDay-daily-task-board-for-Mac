@@ -151,3 +151,20 @@ test('tools: due dates', async () => {
   assert.ok(TOOLS.find((t) => t.name === 'add_task').inputSchema.properties.due);
   assert.ok(TOOLS.find((t) => t.name === 'update_task').inputSchema.properties.due);
 });
+
+test('tools: linked tasks share status, list and space, and say so', async () => {
+  const b = fileBackend(tmp());
+  const one = (await callTool('add_task', { text: 'Vega section', status: 'in_progress' }, b)).data;
+  const two = (await callTool('add_task', { text: 'D-Fend slide', status: 'in_progress' }, b)).data;
+  const L = '22222222-2222-4222-8222-222222222222';
+  await b.update(one.id, { link: L });
+  await b.update(two.id, { link: L });
+  assert.match((await callTool('list_tasks', {}, b)).text, new RegExp(`Vega section.* · linked with \\[${two.id.slice(0, 8)}\\]`));
+  const up = await callTool('update_task', { id: one.id.slice(0, 8), status: 'done' }, b);
+  assert.match(up.text, /Also changed \(linked\): \[.{8}\] D-Fend slide/);
+  assert.ok((await b.list()).every((t) => t.status === 'done'));
+  await callTool('update_task', { id: two.id.slice(0, 8), priority: 'high' }, b);
+  assert.equal((await b.list()).find((t) => t.id === one.id).priority, null);
+  await callTool('delete_task', { id: one.id.slice(0, 8) }, b);
+  assert.equal((await b.list()).length, 1);   // only the task named
+});
