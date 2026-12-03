@@ -3,7 +3,7 @@
 // keyboard.
 import {
   STATUSES, STATUS_LABELS, PRIORITIES, SPACES, SPACE_LABELS, toggleBold, trimRich, orderBetween, arrangeDone, dayString,
-  linkGroups, linkMates, canPick, linkRoom, planLink,
+  linkGroups, linkMates, canPick, linkRoom, planLink, planUnlink,
 } from '../shared/model.mjs';
 import { state, load, changed, onChange, createTask, updateTask, removeTask, restoreTask } from './state.js';
 import { initBoard, render, taskEl, textEl, visibleOrder, showSide, foldableKeys } from './board.js';
@@ -384,6 +384,9 @@ function moreItems(task) {
     { label: 'Edit', icon: ICONS.pencil, onPick: () => startEdit(task.id) },
     { label: 'Bold', icon: ICONS.bold, onPick: () => toggleBoldFor(task.id) },
     ...(task.status === 'done' ? [] : [{ label: task.due ? 'Change due date…' : 'Set due date…', icon: ICONS.due, onPick: () => openCalendarFor(task.id) }]),
+    // The narrow window has no hover tools: linking lives here.
+    ...(linkMates([...state.tasks.values()], task.id).length ? [{ sep: true }, ...linkItems(task)]
+      : task.status === 'done' ? [] : [{ label: 'Link tasks…', icon: ICONS.linkTasks, onPick: () => startLinking(task.id) }]),
     { sep: true },
     moveItem(task),
     moveSpaceItem(task),
@@ -576,9 +579,27 @@ async function finishLinking() {
 for (const b of document.querySelectorAll('.link-go')) b.addEventListener('click', finishLinking);
 for (const b of document.querySelectorAll('.link-cancel')) b.addEventListener('click', cancelLinking);
 
-// The row's link button. (A linked task's button opens its menu: Task 6.)
+// The row's link button: picking starts from an unlinked task; a linked one
+// opens its menu.
 function onLinkButton(btn, task) {
-  startLinking(task.id);
+  if (linkMates([...state.tasks.values()], task.id).length) openPopover(btn, linkItems(task));
+  else startLinking(task.id);
+}
+
+// A linked task's menu: add to the link (while it has room), take this task
+// out, or end the link. Unlinking changes nothing else.
+function linkItems(task) {
+  const all = [...state.tasks.values()];
+  const unlink = async (patches) => {
+    for (const { id, patch } of patches) await updateTask(id, patch);
+    render({ animate: true });
+  };
+  return [
+    ...(linkRoom(all, task.id) > 0 && task.status !== 'done'
+      ? [{ label: 'Add tasks…', icon: ICONS.plus, onPick: () => startLinking(task.id) }] : []),
+    { label: 'Unlink this task', icon: ICONS.unlinkTasks, onPick: () => unlink(planUnlink(all, task.id)) },
+    { label: 'Unlink all', icon: ICONS.close, onPick: () => unlink(planUnlink(all, task.id, true)) },
+  ];
 }
 
 // ─── Select: pick several tasks, delete them together ───────────────────────

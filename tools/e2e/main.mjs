@@ -533,6 +533,74 @@ async function run() {
     await clearToasts();
   }
 
+  // ── Linked tasks: the link menu, and the narrow ⋯ menu ──
+  {
+    const P = (text, o = {}) => store.create({ text, status: 'in_progress', ...o });
+    const tri = ['Tri A', 'Tri B', 'Tri C'].map((t) => P(t));
+    const pair = ['Pair D', 'Pair E'].map((t) => P(t, { status: 'awaiting_approval' }));
+    const four = ['Four F', 'Four G', 'Four H', 'Four I'].map((t) => P(t, { status: 'on_hold' }));
+    const loner = P('Loner');
+    const L3 = '44444444-4444-4444-8444-444444444444', L2 = '55555555-5555-4555-8555-555555555555', L4 = '66666666-6666-4666-8666-666666666666';
+    tri.forEach((t) => store.update(t.id, { link: L3 }));
+    pair.forEach((t) => store.update(t.id, { link: L2 }));
+    four.forEach((t) => store.update(t.id, { link: L4 }));
+    await reload();
+    await js(`document.querySelectorAll('.toast').forEach((t) => t.remove()); 1`);
+    const items = () => js(`[...document.querySelectorAll('.popover .pop-item')].map((b) => b.textContent)`);
+    const openLinkMenu = async (tid) => { await click(`${taskSel(tid)} .text`); await click(`${taskSel(tid)} .edit-group [data-action="link"]`); };
+    const pickItem = async (label) => {
+      await js(`[...document.querySelectorAll('.popover .pop-item')].find((b) => b.textContent === ${JSON.stringify(label)})?.classList.add('e2e'); 1`);
+      await click('.popover .pop-item.e2e');
+      await sleep(300);
+    };
+
+    await openLinkMenu(tri[0].id);
+    const triItems = await items();
+    check('on a linked task the link button opens Add tasks…, Unlink this task, Unlink all',
+      JSON.stringify(triItems) === JSON.stringify(['Add tasks…', 'Unlink this task', 'Unlink all']), JSON.stringify(triItems));
+    await key('Escape');
+    await openLinkMenu(pair[0].id);
+    await pickItem('Add tasks…');
+    check('Add tasks… goes back to picking with the link outlined', await js(`document.getElementById('pane').classList.contains('linking')`) &&
+      await js(`${JSON.stringify(pair.map((t) => t.id))}.every((i) => document.querySelector('.task[data-id="' + i + '"] .row').classList.contains('link-member'))`) &&
+      await js(`document.querySelector('#board-tools .link-hint').textContent`) === 'Up to 2 more' &&
+      await js(`document.querySelectorAll('svg.link-ants rect').length`) === 1);
+    await key('Escape');
+
+    await openLinkMenu(tri[0].id);
+    await pickItem('Unlink this task');
+    const triAfter = tri.map((t) => task(t.id).link);
+    await openLinkMenu(pair[0].id);
+    await pickItem('Unlink this task');
+    check('Unlink this task takes it out; with one left, the link ends',
+      JSON.stringify(triAfter) === JSON.stringify([null, L3, L3]) && pair.every((t) => task(t.id).link === null), JSON.stringify(triAfter));
+
+    await openLinkMenu(four[1].id);
+    const fourItems = await items();
+    check('no Add tasks… once four are linked', JSON.stringify(fourItems) === JSON.stringify(['Unlink this task', 'Unlink all']), JSON.stringify(fourItems));
+    await pickItem('Unlink all');
+    check('Unlink all ends the link; statuses and places stay',
+      four.every((t) => task(t.id).link === null && task(t.id).status === 'on_hold' && task(t.id).list === 'today'));
+
+    win.setSize(480, 560);
+    await sleep(600);
+    await click(`${taskSel(loner.id)} .text`);
+    await click(`${taskSel(loner.id)} .ctl.more`);
+    const lonerItems = await items();
+    await key('Escape');
+    await click(`${taskSel(tri[1].id)} .text`);
+    await click(`${taskSel(tri[1].id)} .ctl.more`);
+    const linkedItems = await items();
+    await key('Escape');
+    check('the narrow ⋯ menu offers Link tasks…, and on a linked task the three link items',
+      lonerItems.includes('Link tasks…') && ['Add tasks…', 'Unlink this task', 'Unlink all'].every((x) => linkedItems.includes(x)) && !linkedItems.includes('Link tasks…'),
+      `${JSON.stringify(lonerItems)} / ${JSON.stringify(linkedItems)}`);
+    win.setSize(780, 560);
+    await sleep(600);
+    for (const t of [...tri, ...pair, ...four, loner]) store.remove(t.id);
+    await reload();
+  }
+
   // ── Edit (double-click), Esc cancels, Enter saves ──
   check('the row has no pencil: double-click edits', await js(`!document.querySelector('${taskSel(id)} [data-action="edit"]')`));
   await click(`${taskSel(id)} .text`, 2);
