@@ -6,6 +6,7 @@ import {
   attachmentFiles, plainToHtml, ATT_FILE, SPACES,
   isDay, dayString, addDays, dueLabel, longDay, weekdayOf, monthGrid,
   TOMBSTONE_TTL_MS, uuid, applyLinked, linkMates, linkGroups, LINK_MAX, LINKED_FIELDS,
+  gatherLinks, linkPositions, ordersBetween, canPick, linkRoom, planLink, planUnlink, dropSlot,
 } from '../src/shared/model.mjs';
 
 test('normalizeRanges sorts, merges, clamps and drops empty ranges', () => {
@@ -372,4 +373,66 @@ test('applyLinked: a restored task takes its link\'s current status, list and sp
   // With no live mate it comes back as it was, keeping its link.
   const alone = applyLinked([{ ...moved, deletedAt: 'x' }, deleted], b.id, { deletedAt: null }).changed[0];
   assert.deepEqual([alone.status, alone.link], ['todo', L]);
+});
+
+test('gatherLinks: the block sits at its first task, in link order, in any sort', () => {
+  const L = uuid();
+  const t = (text, order, priority = null, link = null) => ({ ...createTask({ text, status: 'in_progress', priority, order }), link });
+  const tasks = [t('vega', 1, null, L), t('hub', 2, 'medium'), t('dfend', 3, 'high', L), t('vision', 4)];
+  const names = (secs) => secs.flatMap((s) => s.tasks.map((x) => x.text));
+  assert.deepEqual(names(arrangeBoard(tasks, 'default')), ['vega', 'dfend', 'hub', 'vision']);
+  assert.deepEqual(names(arrangeBoard(tasks, 'priority')), ['vega', 'dfend', 'hub', 'vision']);   // at dfend's High, link order inside
+  assert.equal(typeof gatherLinks, 'function');
+});
+
+test('linkPositions: only adjacent runs in one list join', () => {
+  const L = uuid();
+  const [a, b, c] = ['a', 'b', 'c'].map((text, i) => ({ ...createTask({ text, order: i }), link: L }));
+  const groups = linkGroups([a, b, c]);
+  assert.deepEqual([...linkPositions([a, b, c], groups)], [[a.id, 'first'], [b.id, 'middle'], [c.id, 'last']]);
+  assert.equal(linkPositions([a], groups).size, 0);   // its mates are in another section: no join, no throw
+});
+
+test('ordersBetween spreads n orders inside the gap', () => {
+  assert.deepEqual(ordersBetween(1, 2, 3), [1.25, 1.5, 1.75]);
+  assert.deepEqual(ordersBetween(5, null, 2), [6, 7]);
+  assert.deepEqual(ordersBetween(null, 5, 2), [3, 4]);
+  assert.deepEqual(ordersBetween(null, null, 2), [0, 1]);
+});
+
+test('canPick and linkRoom', () => {
+  const L = uuid();
+  const mk = (o) => ({ ...createTask({ text: 'x', ...o }), link: o.link ?? null });
+  const origin = mk({}), ok = mk({}), done = mk({ status: 'done' }), ongoing = mk({ list: 'ongoing' }),
+    personal = mk({ space: 'personal' }), inA = mk({ link: L }), inB = mk({ link: L });
+  const all = [origin, ok, done, ongoing, personal, inA, inB];
+  assert.deepEqual(all.map((t) => canPick(all, origin.id, t.id)), [false, true, false, false, false, false, false]);
+  assert.equal(linkRoom(all, origin.id), 3);
+  assert.equal(linkRoom(all, inA.id), 2);
+});
+
+test('planLink: one id, the starting status, orders right after the first task', () => {
+  const tasks = [['vega', 1, 'in_progress'], ['hub', 2, 'in_progress'], ['dfend', 3, 'on_hold']]
+    .map(([text, order, status]) => createTask({ text, order, status }));
+  const [vega, , dfend] = tasks;
+  const patches = planLink(tasks, vega.id, [dfend.id], () => '11111111-1111-4111-8111-111111111111');
+  assert.deepEqual(patches, [
+    { id: vega.id, patch: { link: '11111111-1111-4111-8111-111111111111' } },
+    { id: dfend.id, patch: { link: '11111111-1111-4111-8111-111111111111', status: 'in_progress', order: 1.5 } },
+  ]);
+});
+
+test('planUnlink: this task, the last one left, or all', () => {
+  const L = uuid();
+  const [a, b, c] = ['a', 'b', 'c'].map((text, i) => ({ ...createTask({ text, order: i }), link: L }));
+  assert.deepEqual(planUnlink([a, b, c], a.id), [{ id: a.id, patch: { link: null } }]);
+  assert.deepEqual(planUnlink([a, b], a.id).map((p) => p.id), [a.id, b.id]);
+  assert.deepEqual(planUnlink([a, b, c], b.id, true).map((p) => p.id).sort(), [a.id, b.id, c.id].sort());
+});
+
+test('dropSlot: a drop inside another block lands after it', () => {
+  const L = uuid();
+  const [x, a, b, y] = ['x', 'a', 'b', 'y'].map((text, i) => ({ ...createTask({ text, order: i }), link: text === 'a' || text === 'b' ? L : null }));
+  assert.deepEqual(dropSlot([x, a, b, y], a.id, b.id, linkGroups([x, a, b, y])), { prevId: b.id, nextId: y.id });
+  assert.deepEqual(dropSlot([x, a, b, y], x.id, a.id, linkGroups([x, a, b, y])), { prevId: x.id, nextId: a.id });
 });

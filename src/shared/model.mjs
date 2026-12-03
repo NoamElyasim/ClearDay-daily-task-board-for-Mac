@@ -450,7 +450,43 @@ export function comparator(sort) {
 // out means both).
 const live = (tasks, list, space) => tasks.filter((t) => !t.deletedAt
   && (!list || (t.list || 'today') === list) && (!space || (t.space || 'work') === space));
-const byStatus = (tasks, cmp) => BOARD_STATUSES.map((status) => ({ status, tasks: tasks.filter((t) => t.status === status).sort(cmp) }));
+const byStatus = (tasks, cmp, groups) => BOARD_STATUSES.map((status) => ({ status, tasks: gatherLinks(tasks.filter((t) => t.status === status).sort(cmp), groups) }));
+
+// Each link's tasks in a sorted list, pulled together behind the first of them
+// in that order, in the link's own order. So a block sits where drag order,
+// its highest priority or its earliest task puts it.
+export function gatherLinks(sorted, groups) {
+  if (!groups?.size) return sorted;
+  const here = new Map(sorted.map((t) => [t.id, t]));
+  const seen = new Set();
+  const out = [];
+  for (const t of sorted) {
+    if (seen.has(t.id)) continue;
+    const group = t.link && groups.get(t.link);
+    for (const m of group || [t]) {
+      if (!here.has(m.id) || seen.has(m.id)) continue;
+      seen.add(m.id);
+      out.push(here.get(m.id));
+    }
+  }
+  return out;
+}
+
+// Where each row sits in its joined block: 'first', 'middle' or 'last'. Only
+// runs of 2 or more adjacent tasks of one link join; a link split across
+// sections shows as separate rows.
+export function linkPositions(list, groups) {
+  const pos = new Map();
+  let i = 0;
+  while (i < list.length) {
+    const link = list[i].link;
+    let j = i + 1;
+    if (link && groups.has(link)) while (j < list.length && list[j].link === link) j++;
+    if (j - i >= 2) for (let k = i; k < j; k++) pos.set(list[k].id, k === i ? 'first' : k === j - 1 ? 'last' : 'middle');
+    i = j;
+  }
+  return pos;
+}
 
 // The board: today's tasks that are not done, in one space. Default sort
 // groups them by status, To Do first; the other sorts show one list in that
@@ -458,22 +494,23 @@ const byStatus = (tasks, cmp) => BOARD_STATUSES.map((status) => ({ status, tasks
 //   → [{ status, tasks }]  (a section with status null is the one flat list)
 export function arrangeBoard(tasks, sort = 'default', space) {
   const cmp = comparator(sort);
+  const groups = linkGroups(tasks);
   const mine = live(tasks, 'today', space).filter((t) => t.status !== 'done');
-  return sort === 'default' ? byStatus(mine, cmp) : [{ status: null, tasks: mine.sort(cmp) }];
+  return sort === 'default' ? byStatus(mine, cmp, groups) : [{ status: null, tasks: gatherLinks(mine.sort(cmp), groups) }];
 }
 
 // The Ongoing tab: the space's long-term projects not yet done, always
 // grouped by status (To Do first), each group in the sort's order.
 export function arrangeOngoing(tasks, sort = 'default', space) {
-  return byStatus(live(tasks, 'ongoing', space).filter((t) => t.status !== 'done'), comparator(sort));
+  return byStatus(live(tasks, 'ongoing', space).filter((t) => t.status !== 'done'), comparator(sort), linkGroups(tasks));
 }
 
 // The Done tab: the space's finished tasks, from today and Ongoing, the
 // latest finished first.
 export function arrangeDone(tasks, space) {
   const at = (t) => t.doneAt || t.updatedAt;
-  return live(tasks, null, space).filter((t) => t.status === 'done')
-    .sort((a, b) => at(b).localeCompare(at(a)) || a.id.localeCompare(b.id));
+  return gatherLinks(live(tasks, null, space).filter((t) => t.status === 'done')
+    .sort((a, b) => at(b).localeCompare(at(a)) || a.id.localeCompare(b.id)), linkGroups(tasks));
 }
 
 // Drag-and-drop works in Default (within and across sections) and Manual.
@@ -488,6 +525,77 @@ export function orderBetween(before, after) {
   if (before == null) return after - 1;
   if (after == null) return before + 1;
   return (before + after) / 2;
+}
+
+// n orders, ascending, strictly between two neighbours (either may be missing).
+export function ordersBetween(before, after, n) {
+  if (before == null && after == null) return Array.from({ length: n }, (_, i) => i);
+  if (before == null) return Array.from({ length: n }, (_, i) => after - n + i);
+  if (after == null) return Array.from({ length: n }, (_, i) => before + 1 + i);
+  const step = (after - before) / (n + 1);
+  return Array.from({ length: n }, (_, i) => before + step * (i + 1));
+}
+
+// ─── Linking: what can be picked, and the patches for link, unlink, drop ────
+
+// A task can join the origin's link if it is live, not done, in the same list
+// and space, and in no other link.
+export function canPick(tasks, originId, id) {
+  if (id === originId) return false;
+  const o = tasks.find((t) => t.id === originId);
+  const t = tasks.find((x) => x.id === id);
+  if (!o || !t || o.deletedAt || t.deletedAt || t.status === 'done') return false;
+  return (t.list || 'today') === (o.list || 'today') && (t.space || 'work') === (o.space || 'work')
+    && linkMates(tasks, id).length === 0;
+}
+
+// How many more tasks the origin's link can take.
+export function linkRoom(tasks, originId) {
+  return Math.max(0, LINK_MAX - 1 - linkMates(tasks, originId).length);
+}
+
+// The patches that link the picked tasks to the origin (and its link, if it
+// has one). The picked tasks take the origin's status and orders right after
+// the link's last task, so the block stays together on its own.
+//   → [{ id, patch }]  (empty when nothing can be linked)
+export function planLink(tasks, originId, pickedIds, makeId = uuid) {
+  const origin = tasks.find((t) => t.id === originId);
+  if (!origin || origin.deletedAt) return [];
+  const mates = linkMates(tasks, originId);
+  const members = [origin, ...mates].sort(byOrder);
+  const picked = [...new Set(pickedIds)].filter((id) => canPick(tasks, originId, id))
+    .slice(0, linkRoom(tasks, originId)).map((id) => tasks.find((t) => t.id === id));
+  if (!picked.length) return [];
+  const link = mates.length ? origin.link : makeId();
+  const last = members[members.length - 1];
+  const skip = new Set([...members, ...picked].map((t) => t.id));
+  const next = tasks.filter((t) => !t.deletedAt && !skip.has(t.id) && t.order > last.order
+    && (t.list || 'today') === (origin.list || 'today') && (t.space || 'work') === (origin.space || 'work')).sort(byOrder)[0];
+  const orders = ordersBetween(last.order, next ? next.order : null, picked.length);
+  const out = mates.length ? [] : [{ id: origin.id, patch: { link } }];
+  picked.forEach((t, i) => out.push({ id: t.id, patch: { link, status: origin.status, order: orders[i] } }));
+  return out;
+}
+
+// The patches that take one task out of its link (and the last one left with
+// it, since a link needs two), or end the whole link.
+export function planUnlink(tasks, id, all = false) {
+  const t = tasks.find((x) => x.id === id);
+  if (!t) return [];
+  const mates = linkMates(tasks, id);
+  const out = [t, ...(all || mates.length === 1 ? mates : [])];
+  return out.map((x) => ({ id: x.id, patch: { link: null } }));
+}
+
+// A drop that falls inside another block lands just after that block, so a
+// block is never split by a drop.
+export function dropSlot(list, prevId, nextId, groups) {
+  const prev = list.find((t) => t.id === prevId);
+  const next = list.find((t) => t.id === nextId);
+  if (!prev || !next || !prev.link || prev.link !== next.link || !groups.has(prev.link)) return { prevId, nextId };
+  let i = list.indexOf(next);
+  while (i < list.length && list[i].link === prev.link) i++;
+  return { prevId: list[i - 1].id, nextId: list[i]?.id ?? null };
 }
 
 export function nextOrder(tasks) {
