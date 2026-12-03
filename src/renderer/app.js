@@ -2,8 +2,8 @@
 // pickers, notes, delete with undo, drag and drop, preferences, and the
 // keyboard.
 import {
-  STATUSES, STATUS_LABELS, PRIORITIES, SPACES, SPACE_LABELS, toggleBold, trimRich, orderBetween, arrangeDone, dayString,
-  linkGroups, linkMates, canPick, linkRoom, planLink, planUnlink,
+  STATUSES, STATUS_LABELS, PRIORITIES, SPACES, SPACE_LABELS, toggleBold, trimRich, arrangeDone, dayString,
+  linkGroups, linkMates, canPick, linkRoom, planLink, planUnlink, ordersBetween, dropSlot,
 } from '../shared/model.mjs';
 import { state, load, changed, onChange, createTask, updateTask, removeTask, restoreTask } from './state.js';
 import { initBoard, render, taskEl, textEl, visibleOrder, showSide, foldableKeys } from './board.js';
@@ -305,12 +305,17 @@ async function setPriority(id, priority) {
   render();
 }
 
+// How many tasks a change to this one moves: it and the tasks linked with it.
+const withLinked = (id) => [id, ...linkMates([...state.tasks.values()], id).map((t) => t.id)];
+const moved = (n, where) => (n > 1 ? `Moved ${n} tasks to ${where}` : `Moved to ${where}`);
+
 // To Do (today's board) ↔ Ongoing, keeping the status.
 async function moveList(id, list) {
+  const n = withLinked(id).length;
   const t = await updateTask(id, { list });
   if (!t) return;
   render({ animate: true });
-  showToast(list === 'ongoing' ? 'Moved to Ongoing' : 'Moved to To Do', { duration: 2500 });
+  showToast(moved(n, list === 'ongoing' ? 'Ongoing' : 'To Do'), { duration: 2500 });
 }
 
 function moveItem(task) {
@@ -321,12 +326,15 @@ function moveItem(task) {
 
 // Work ↔ Personal, keeping its list and status. It leaves the board showing.
 async function moveSpace(id, space) {
+  const ids = withLinked(id);
   const t = await updateTask(id, { space });
   if (!t) return;
-  if (state.selectedId === id) state.selectedId = null;
-  state.openNotes.delete(id);
+  for (const i of ids) {
+    if (state.selectedId === i) state.selectedId = null;
+    state.openNotes.delete(i);
+  }
   render({ animate: true });
-  showToast(`Moved to ${SPACE_LABELS[space]}`, { duration: 2500 });
+  showToast(moved(ids.length, SPACE_LABELS[space]), { duration: 2500 });
 }
 
 function moveSpaceItem(task) {
@@ -509,8 +517,26 @@ async function undo(entry = undos[undos.length - 1]) {
   undos.splice(i, 1);
   if (entry.kind === 'link') return undoLink(entry.before);
   let any = false;
-  for (const id of entry.ids) if (await restoreTask(id)) any = true;
+  let where = null;
+  for (const id of entry.ids) {
+    if (!(await restoreTask(id))) continue;
+    any = true;
+    where = where || cameBackTo(entry.was.find((w) => w.id === id), state.tasks.get(id));
+  }
   if (any) render({ animate: true });
+  // A linked task comes back on its link's terms: say so when that is
+  // somewhere else than it was.
+  if (where) showToast(`Brought back to ${where}`, { duration: 2500 });
+}
+
+function cameBackTo(was, now) {
+  if (!was || !now) return null;
+  const list = (now.list || 'today') === 'ongoing' ? 'Ongoing' : 'To Do';
+  if (now.status === 'done' && was.status !== 'done') return 'Done';
+  if (now.status !== 'done' && was.status === 'done') return list;
+  if ((now.list || 'today') !== (was.list || 'today')) return list;
+  if ((now.space || 'work') !== (was.space || 'work')) return SPACE_LABELS[now.space || 'work'];
+  return null;
 }
 
 // The links go back first, so putting back each status changes only its own
@@ -1031,8 +1057,17 @@ initDnd(pane, {
     // in To Do, any other keeps its status.
     const status = listStatus || (task.status === 'done' ? 'todo' : task.status);
     const toList = listStatus === 'done' ? task.list : list === 'ongoing' ? 'ongoing' : 'today';
-    const order = orderBetween(state.tasks.get(prevId)?.order ?? null, state.tasks.get(nextId)?.order ?? null);
-    await updateTask(id, { list: toList, status, order });
+    // A linked task brings its block, in its own order. A drop inside another
+    // block lands after that block.
+    const all = [...state.tasks.values()];
+    const groups = linkGroups(all);
+    const members = groups.get(task.link)?.map((t) => t.id) || [id];
+    const host = (prevId && taskEl(prevId)?.parentElement) || (nextId && taskEl(nextId)?.parentElement);
+    const around = host ? [...host.children].map((el) => state.tasks.get(el.dataset.id)).filter((t) => t && !members.includes(t.id)) : [];
+    ({ prevId, nextId } = dropSlot(around, prevId, nextId, groups));
+    const orders = ordersBetween(state.tasks.get(prevId)?.order ?? null, state.tasks.get(nextId)?.order ?? null, members.length);
+    await updateTask(id, { list: toList, status, order: orders[members.indexOf(id)] });
+    for (const [i, m] of members.entries()) if (m !== id) await updateTask(m, { order: orders[i] });
     render({ animate: true });
   },
   onHoverTab: (tab) => setSide(tab),

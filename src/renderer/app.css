@@ -932,6 +932,13 @@ svg.link-ants rect { fill: none; stroke: var(--accent); stroke-width: 2; stroke-
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25);
   transform: scale(1.02);
 }
+/* A linked task lifted with its block: a full pill, with the edge of the
+   rest of the stack showing under it. */
+.task.dragging[data-link-pos] > .row { border-radius: var(--radius-row); }
+.task.dragging.carrying > .row {
+  box-shadow: 0 5px 0 -2px color-mix(in srgb, var(--fill) 75%, var(--bg)), 0 10px 28px rgba(0, 0, 0, 0.25);
+}
+.task.dragging.link-lit::before { display: none; }
 .drop-placeholder {
   border-radius: var(--radius-row);
   border: 1.5px dashed var(--text-faint);

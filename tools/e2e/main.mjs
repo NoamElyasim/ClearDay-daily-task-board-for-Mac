@@ -601,6 +601,122 @@ async function run() {
     await reload();
   }
 
+  // ── Linked tasks move as one ──
+  {
+    const P = (text, o = {}) => store.create({ text, status: 'in_progress', ...o });
+    const vega = P('Vega section'), dfend = P('D-Fend slide');
+    const p1 = P('Pair one', { status: 'on_hold' }), p2 = P('Pair two', { status: 'on_hold' });
+    const LV = '77777777-7777-4777-8777-777777777777', LP = '88888888-8888-4888-8888-888888888888';
+    store.update(vega.id, { link: LV }); store.update(dfend.id, { link: LV });
+    store.update(p1.id, { link: LP }); store.update(p2.id, { link: LP });
+    await reload();
+    const clearToasts = () => js(`document.querySelectorAll('.toast').forEach((t) => t.remove()); 1`);
+    await clearToasts();
+    const pickItem = async (label) => {
+      await js(`[...document.querySelectorAll('.popover .pop-item')].find((b) => b.textContent.trim() === ${JSON.stringify(label)})?.classList.add('e2e'); 1`);
+      await click('.popover .pop-item.e2e');
+      await sleep(400);
+    };
+    const toastSays = (text) => js(`[...document.querySelectorAll('.toast span')].some((s) => s.textContent === ${JSON.stringify(text)})`);
+    const joined = (a, b) => js(`(() => { const x = document.querySelector('${taskSel(a)}'), y = document.querySelector('${taskSel(b)}');
+      return !!x && !!y && x.nextElementSibling === y && !!x.dataset.linkPos && !!y.dataset.linkPos; })()`);
+
+    await click(`${taskSel(vega.id)} .status-btn`);
+    await pickItem('Done');
+    const bothDone = task(vega.id).status === 'done' && task(dfend.id).status === 'done' && task(vega.id).doneAt === task(dfend.id).doneAt;
+    const inDone = await js(`['${vega.id}', '${dfend.id}'].every((i) => document.querySelector('.side-page[data-page="done"] .task[data-id="' + i + '"]'))`) && await joined(vega.id, dfend.id);
+    await click('.side-tab[data-tab="done"]');
+    await click(`${taskSel(dfend.id)} .status-btn`);
+    await pickItem('To Do');
+    check('changing one linked task\'s status changes both, through Done and back', bothDone && inDone &&
+      task(vega.id).status === 'todo' && task(dfend.id).status === 'todo' && await joined(vega.id, dfend.id), JSON.stringify([bothDone, inDone, task(vega.id).status, task(dfend.id).status]));
+    await click('.side-tab[data-tab="ongoing"]');
+
+    await clearToasts();
+    await click(`${taskSel(vega.id)} .status-btn`);
+    await pickItem('Move to Ongoing');
+    check('Move to Ongoing moves the whole link, and says how many', task(vega.id).list === 'ongoing' && task(dfend.id).list === 'ongoing' &&
+      await toastSays('Moved 2 tasks to Ongoing') && await js(`!!document.querySelector('.side-page[data-page="ongoing"] ${taskSel(dfend.id)}')`));
+    await clearToasts();
+    await click(`${taskSel(dfend.id)} .status-btn`);
+    await pickItem('Move to To Do');
+    await click(`${taskSel(vega.id)} .status-btn`);
+    await pickItem('Move to Personal');
+    check('Move to Personal moves the whole link', task(vega.id).list === 'today' && task(dfend.id).list === 'today' &&
+      task(vega.id).space === 'personal' && task(dfend.id).space === 'personal' && await toastSays('Moved 2 tasks to Personal') &&
+      !(await js(`!!document.querySelector('${taskSel(vega.id)}')?.isConnected`)));
+    store.update(vega.id, { space: 'work', status: 'in_progress' });
+    await reload();
+    await clearToasts();
+
+    // Dragging: tall enough to show In Progress and On Hold at once.
+    win.setSize(780, 900);
+    await sleep(400);
+    await js(`document.getElementById('board').scrollTop = 0; 1`);
+    const dragTo = async (dragId, targetSel, dyTarget = 0) => {
+      const g = await rect(`${taskSel(dragId)} .grip`);
+      wc.sendInputEvent({ type: 'mouseMove', x: g.x, y: g.y });
+      wc.sendInputEvent({ type: 'mouseDown', x: g.x, y: g.y, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseMove', x: g.x - 10, y: g.y + 10, button: 'left', modifiers: ['leftButtonDown'] });
+      await sleep(50);
+      const at = async () => { const r = await js(`(() => { const b = document.querySelector(${JSON.stringify(targetSel)})?.getBoundingClientRect(); return b && { x: Math.round(b.x + b.width / 2), top: b.top, h: b.height }; })()`); return { x: r.x, y: Math.round(r.top + (dyTarget ? dyTarget : r.h / 2)) }; };
+      let target = await at();
+      let px = g.x - 10, py = g.y + 10;
+      const steps = 14;
+      for (let i = 1; i <= steps; i++) {
+        if (i === steps / 2 || i === steps - 2) target = await at();
+        px = Math.round(px + (target.x - px) / (steps - i + 1));
+        py = Math.round(py + (target.y - py) / (steps - i + 1));
+        wc.sendInputEvent({ type: 'mouseMove', x: px, y: py, button: 'left', modifiers: ['leftButtonDown'] });
+        await sleep(20);
+      }
+      wc.sendInputEvent({ type: 'mouseUp', x: px, y: py, button: 'left', clickCount: 1 });
+      await sleep(600);
+    };
+    const onHold = () => js(`[...document.querySelectorAll('#sections .section[data-status="on_hold"] .task')].map((e) => e.dataset.id)`);
+    const loneHold = P('Hold alone', { status: 'on_hold' });
+    await reload();
+    await dragTo(dfend.id, `${taskSel(loneHold.id)} .row`);
+    const holdIds = await onHold();
+    check('dragging one drags the block, and a new section sets both statuses', task(vega.id).status === 'on_hold' && task(dfend.id).status === 'on_hold' &&
+      holdIds.indexOf(dfend.id) === holdIds.indexOf(vega.id) + 1 && await joined(vega.id, dfend.id), `${task(vega.id).status} ${task(dfend.id).status}`);
+    await dragTo(vega.id, `${taskSel(p2.id)} .row`, 6);
+    const holdAfter = await onHold();
+    const i1 = holdAfter.indexOf(p1.id);
+    check('a block dropped inside another block lands after it', i1 >= 0 && holdAfter.slice(i1, i1 + 4).join() === [p1.id, p2.id, vega.id, dfend.id].join() &&
+      await joined(p1.id, p2.id) && await joined(vega.id, dfend.id), JSON.stringify(holdAfter.map((x) => task(x)?.text)));
+    await dragTo(dfend.id, `${taskSel(p1.id)} .row`, 6);
+    const holdUp = await onHold();
+    check('dragging the second task up moves the block, in its own order', holdUp.indexOf(dfend.id) === holdUp.indexOf(vega.id) + 1 &&
+      holdUp.indexOf(dfend.id) < holdUp.indexOf(p1.id) && await joined(vega.id, dfend.id), JSON.stringify(holdUp.map((x) => task(x)?.text)));
+    win.setSize(780, 560);
+    await sleep(400);
+
+    await clearToasts();
+    await click(`${taskSel(vega.id)} .text`);
+    await key('Backspace', ['meta']);
+    await sleep(400);
+    const loneShows = await js(`(() => { const d = document.querySelector('${taskSel(dfend.id)}'); return !!d && !d.dataset.linkPos; })()`);
+    await key('z', ['meta']);
+    await sleep(500);
+    check('deleting one leaves a pair unlinked; Undo rejoins it', loneShows && !!task(vega.id) && await joined(vega.id, dfend.id));
+
+    await clearToasts();
+    await click(`${taskSel(vega.id)} .text`);
+    await key('Backspace', ['meta']);
+    await sleep(400);
+    await click(`${taskSel(dfend.id)} .status-btn`);
+    await pickItem('Done');
+    await key('z', ['meta']);
+    await sleep(500);
+    check('Undo brings a deleted task back to its link\'s new status, and says where', task(vega.id)?.status === 'done' && task(vega.id).link === LV &&
+      await toastSays('Brought back to Done'), JSON.stringify(task(vega.id)));
+    for (const t of [vega, dfend, p1, p2, loneHold]) store.remove(t.id);
+    await reload();
+    wc.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 });
+    await clearToasts();
+  }
+
   // ── Edit (double-click), Esc cancels, Enter saves ──
   check('the row has no pencil: double-click edits', await js(`!document.querySelector('${taskSel(id)} [data-action="edit"]')`));
   await click(`${taskSel(id)} .text`, 2);

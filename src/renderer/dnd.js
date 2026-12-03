@@ -3,7 +3,8 @@
 // Dropping on a board section takes that section's status (and today's
 // list); dropping on an Ongoing group makes it an ongoing project with that
 // status; dropping on the Done list finishes it. Hovering a side tab mid-drag
-// switches to it.
+// switches to it. A linked task brings its whole block: the others are
+// hidden for the drag, the gap left is the block's, and they land with it.
 const EASE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const START_PX = 4;
 
@@ -35,11 +36,21 @@ function begin() {
   drag.offsetY = drag.startY - r.top;
   drag.origin = { parent: taskEl.parentElement, next: taskEl.nextElementSibling };
 
+  // A joined block moves as one: measure it, then hide the other rows.
+  const link = taskEl.dataset.link;
+  const block = link ? [...taskEl.parentElement.querySelectorAll(`:scope > .task[data-link="${link}"][data-link-pos]`)] : [taskEl];
+  const at = block.indexOf(taskEl);
+  drag.before = block.slice(0, at);
+  drag.after = block.slice(at + 1);
+  const top = block[0].getBoundingClientRect().top, bottom = block[block.length - 1].getBoundingClientRect().bottom;
+
   const ph = document.createElement('div');
   ph.className = 'drop-placeholder';
-  ph.style.height = `${r.height}px`;
+  ph.style.height = `${Math.max(r.height, bottom - top)}px`;
   taskEl.before(ph);
   drag.placeholder = ph;
+  for (const el of [...drag.before, ...drag.after]) el.style.display = 'none';
+  if (block.length > 1) taskEl.classList.add('carrying');
 
   taskEl.style.width = `${r.width}px`;
   taskEl.style.left = `${r.left}px`;
@@ -102,7 +113,7 @@ function onMove(e) {
   if (tab && !tab.classList.contains('active')) drag.onHoverTab?.(tab.dataset.tab);
 
   const list = listAt(e.clientX, e.clientY) || placeholder.parentElement;
-  const items = [...list.children].filter((c) => c !== taskEl && c !== placeholder);
+  const items = [...list.children].filter((c) => c !== taskEl && c !== placeholder && c.style.display !== 'none');
   const next = items.find((c) => {
     const r = c.getBoundingClientRect();
     return e.clientY < r.top + r.height / 2;
@@ -138,7 +149,8 @@ function release() {
 function cleanup() {
   const { taskEl, pane } = drag;
   release();
-  taskEl.classList.remove('dragging');
+  for (const el of [...(drag.before || []), ...(drag.after || [])]) el.style.display = '';
+  taskEl.classList.remove('dragging', 'carrying');
   taskEl.style.width = taskEl.style.left = taskEl.style.top = '';
   pane.classList.remove('dragging');
 }
@@ -148,8 +160,11 @@ function settle(parent, next) {
   const { taskEl, placeholder } = drag;
   const from = taskEl.getBoundingClientRect();
   placeholder.remove();
+  const { before, after } = drag;
   cleanup();
   parent.insertBefore(taskEl, next);
+  taskEl.before(...(before || []));
+  taskEl.after(...(after || []));
   const to = taskEl.getBoundingClientRect();
   taskEl.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)` }, { transform: 'none' }],
     { duration: 220, easing: EASE });
@@ -165,9 +180,12 @@ function onUp() {
   const { placeholder, taskEl, onDrop } = drag;
   const list = placeholder.parentElement;
   // The lifted row sits in the pane while dragged, so the placeholder's
-  // neighbours are the real ones.
-  const prev = placeholder.previousElementSibling;
-  const next = placeholder.nextElementSibling;
+  // neighbours are the real ones, past its own block's hidden rows.
+  const hidden = new Set([...drag.before, ...drag.after]);
+  let prev = placeholder.previousElementSibling;
+  while (prev && hidden.has(prev)) prev = prev.previousElementSibling;
+  let next = placeholder.nextElementSibling;
+  while (next && hidden.has(next)) next = next.nextElementSibling;
   settle(list, next);
   const id = taskEl.dataset.id;
   drag = null;
