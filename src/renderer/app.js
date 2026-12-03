@@ -897,6 +897,18 @@ function revealTask(id) {
   el.classList.add('found');
 }
 
+// ─── Linked tasks: pointing at one rings the whole block ─────────────────────
+function lightLink(taskNode) {
+  const lit = [...pane.querySelectorAll('.task.link-lit')];
+  const block = taskNode && !pane.classList.contains('dragging') && !pane.classList.contains('linking')
+    ? [...taskNode.closest('.list').querySelectorAll(`.task[data-link="${taskNode.dataset.link}"][data-link-pos]`)]
+    : [];
+  for (const el of lit) if (!block.includes(el)) el.classList.remove('link-lit');
+  for (const el of block) el.classList.add('link-lit');
+}
+pane.addEventListener('pointerover', (e) => lightLink(e.target.closest?.('.task[data-link-pos]') || null));
+pane.addEventListener('pointerleave', () => lightLink(null));
+
 // ─── Drag and drop ───────────────────────────────────────────────────────────
 initDnd(pane, {
   async onDrop(id, { list, listStatus, prevId, nextId }) {

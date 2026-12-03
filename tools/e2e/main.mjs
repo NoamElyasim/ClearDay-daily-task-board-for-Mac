@@ -361,6 +361,47 @@ async function run() {
   }
   await giveDue(id, null);
 
+  // ── Linked tasks: the joined block ──
+  const ICON_B = 'M6.2 11.3H4.7a3.3 3.3 0 0 1 0-6.6h1.5M9.8 4.7h1.5a3.3 3.3 0 0 1 0 6.6H9.8M5.4 8h5.2';
+  const reload = async () => { wc.send('tasks:changed'); await sleep(450); };
+  const LINK = '33333333-3333-4333-8333-333333333333';
+  const vega = store.create({ text: 'Vega section', status: 'in_progress' });
+  const hub = store.create({ text: 'Hub slide', status: 'in_progress' });
+  const dfend = store.create({ text: 'D-Fend slide', status: 'in_progress' });
+  store.update(vega.id, { link: LINK });
+  store.update(dfend.id, { link: LINK });
+  await reload();
+  check('linked tasks sit together, the second right under the first', await js(`document.querySelector('${taskSel(vega.id)}')?.nextElementSibling === document.querySelector('${taskSel(dfend.id)}')`));
+  await sleep(200);   // the corners ease into place
+  const joined = await js(`(() => {
+    const a = document.querySelector('${taskSel(vega.id)}'), b = document.querySelector('${taskSel(dfend.id)}');
+    return { ra: getComputedStyle(a.querySelector('.row')).borderRadius, rb: getComputedStyle(b.querySelector('.row')).borderRadius,
+      gap: b.getBoundingClientRect().top - a.getBoundingClientRect().bottom }; })()`);
+  check('a joined block: square inner corners, round outer ones, 2px apart',
+    joined.ra === '20px 20px 0px 0px' && joined.rb === '0px 0px 20px 20px' && Math.abs(joined.gap - 2) <= 0.5, JSON.stringify(joined));
+  check('the hover tools hold the link button, after the calendar', await js(`(() => {
+    const g = document.querySelector('${taskSel(hub.id)} .edit-group');
+    return [...g.children].map((b) => b.dataset.action).join(',') === 'bold,delete,due,link'
+      && g.querySelector('[data-action="link"] svg path')?.getAttribute('d') === ${JSON.stringify(ICON_B)}; })()`));
+  {
+    await reveal(`${taskSel(vega.id)} .row`);
+    const r = await rect(`${taskSel(vega.id)} .text`);
+    wc.sendInputEvent({ type: 'mouseMove', x: r.x, y: r.y });
+    await sleep(150);
+    const lit = await js(`['${vega.id}', '${dfend.id}', '${hub.id}'].map((i) => document.querySelector('.task[data-id="' + i + '"]').classList.contains('link-lit'))`);
+    wc.sendInputEvent({ type: 'mouseMove', x: 4, y: 4 });
+    await sleep(150);
+    const after = await js(`document.querySelectorAll('.task.link-lit').length`);
+    check('pointing at one linked task lights the whole block', JSON.stringify(lit) === '[true,true,false]' && after === 0, `${JSON.stringify(lit)}, after: ${after}`);
+  }
+  store.remove(dfend.id);
+  await reload();
+  check('a lone task with a stale link shows unlinked', await js(`(() => { const a = document.querySelector('${taskSel(vega.id)}'); return !!a && !a.dataset.linkPos && !a.dataset.link; })()`));
+  store.restore(dfend.id);
+  await reload();
+  for (const t of [vega, hub, dfend]) store.remove(t.id);
+  await reload();
+
   // ── Edit (double-click), Esc cancels, Enter saves ──
   check('the row has no pencil: double-click edits', await js(`!document.querySelector('${taskSel(id)} [data-action="edit"]')`));
   await click(`${taskSel(id)} .text`, 2);

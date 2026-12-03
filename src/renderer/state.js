@@ -38,8 +38,15 @@ export async function createTask(fields) {
   return t;
 }
 
+// A linked task's change can reach its mates (status, list, space), so the
+// whole board is read again then.
 export async function updateTask(id, patch) {
+  const before = state.tasks.get(id);
   const t = await api.tasks.update(id, patch);
+  if (t && (t.link || before?.link)) {
+    await load();
+    return state.tasks.get(id) || t;
+  }
   if (t && !t.deletedAt) state.tasks.set(t.id, t);
   return t;
 }
@@ -55,6 +62,7 @@ export async function removeTask(id) {
 
 export async function restoreTask(id) {
   const t = await api.tasks.restore(id);
-  if (t) state.tasks.set(t.id, t);
+  if (t?.link) await load();
+  else if (t) state.tasks.set(t.id, t);
   return t;
 }

@@ -40,6 +40,10 @@ export const ICONS = {
   // A calendar page: its rings, a header line and five days.
   due: svg('<rect x="2.25" y="3.25" width="11.5" height="10.5" rx="2.6"/><path d="M5.5 1.9v2.6M10.5 1.9v2.6M2.6 6.8h10.8"/><g fill="currentColor" stroke="none"><circle cx="5.4" cy="9.3" r=".75"/><circle cx="8" cy="9.3" r=".75"/><circle cx="10.6" cy="9.3" r=".75"/><circle cx="5.4" cy="11.7" r=".75"/><circle cx="8" cy="11.7" r=".75"/></g>'),
   link: svg('<path d="M6.9 9.1a2.6 2.6 0 0 0 3.7 0l2.1-2.1a2.6 2.6 0 0 0-3.7-3.7l-.9.9"/><path d="M9.1 6.9a2.6 2.6 0 0 0-3.7 0L3.3 9a2.6 2.6 0 0 0 3.7 3.7l.9-.9"/>'),
+  // Linked tasks: two halves joined by a bar (the Notes panel's web link is
+  // `link`). Unlinking is the same sign without its bar.
+  linkTasks: svg('<path d="M6.2 11.3H4.7a3.3 3.3 0 0 1 0-6.6h1.5M9.8 4.7h1.5a3.3 3.3 0 0 1 0 6.6H9.8M5.4 8h5.2"/>'),
+  unlinkTasks: svg('<path d="M6.2 11.3H4.7a3.3 3.3 0 0 1 0-6.6h1.5M9.8 4.7h1.5a3.3 3.3 0 0 1 0 6.6H9.8"/>'),
   check: svg('<path d="m3.8 8.3 2.7 2.7 5.7-6"/>', ' stroke-width="2"'),
   grip: svg('<circle cx="6" cy="4" r=".9" fill="currentColor" stroke="none"/><circle cx="10" cy="4" r=".9" fill="currentColor" stroke="none"/><circle cx="6" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="10" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r=".9" fill="currentColor" stroke="none"/><circle cx="10" cy="12" r=".9" fill="currentColor" stroke="none"/>'),
 };

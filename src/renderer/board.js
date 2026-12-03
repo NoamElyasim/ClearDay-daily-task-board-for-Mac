@@ -1,7 +1,7 @@
 // Draws the board: today's sections on the left, the Ongoing / Done panel on the right, one
 // element per task kept across renders (so focus, scroll and running
 // animations survive) and moved with a FLIP animation when its place changes.
-import { arrangeBoard, arrangeOngoing, arrangeDone, canDrag, STATUS_LABELS, dueLabel, longDay } from '../shared/model.mjs';
+import { arrangeBoard, arrangeOngoing, arrangeDone, canDrag, STATUS_LABELS, dueLabel, longDay, linkGroups, linkPositions } from '../shared/model.mjs';
 import { state } from './state.js';
 import { renderRich } from './richtext.js';
 import { ICONS } from './icons.js';
@@ -75,6 +75,7 @@ function createRow(task) {
     button('ctl', 'bold', ICONS.bold, 'Bold (⌘B)'),
     button('ctl', 'delete', ICONS.trash, 'Delete (⌘⌫)'),
     button('ctl', 'due', ICONS.due, 'Set a due date'),
+    button('ctl', 'link', ICONS.linkTasks, 'Link to other tasks'),
   );
   // The priority is a bookmark hanging from the row's top edge; clicking it
   // picks the priority. The slot only keeps the text clear of it.
@@ -145,27 +146,37 @@ function startNotesResize(e, id, notesEl) {
   grip.addEventListener('pointercancel', up);
 }
 
-function signature(task) {
+function signature(task, pos) {
   return [
+    pos,
     task.updatedAt, task.text, JSON.stringify(task.bold), task.status, task.priority, task.list, task.due, state.today,
     task.notes.length > 0, task.notesHtml.length, task.notesHeight, task.notesDir, state.spellcheck, state.notesTools,
     state.selectedId === task.id, state.editingId === task.id, state.openNotes.has(task.id), state.picked.has(task.id),
   ].join('|');
 }
 
-function rowFor(task) {
+// pos: where the row sits in a joined block of linked tasks ('first',
+// 'middle', 'last'), or nothing when it shows on its own.
+function rowFor(task, pos) {
   let rec = els.get(task.id);
   if (!rec) {
     rec = { el: createRow(task), sig: '' };
     els.set(task.id, rec);
   }
-  const sig = signature(task);
+  const sig = signature(task, pos);
   if (sig === rec.sig) return rec.el;
   rec.sig = sig;
 
   const { el } = rec;
   el.dataset.status = task.status;
   el.dataset.list = task.list || 'today';
+  if (pos) {
+    el.dataset.link = task.link;
+    el.dataset.linkPos = pos;
+  } else {
+    delete el.dataset.link;
+    delete el.dataset.linkPos;
+  }
   const row = el.querySelector('.row');
   row.classList.toggle('selected', state.selectedId === task.id);
   row.classList.toggle('picked', state.picked.has(task.id));
@@ -196,6 +207,10 @@ function rowFor(task) {
     delete due.dataset.state;
     delete el.dataset.due;
   }
+
+  const linkBtn = row.querySelector('.edit-group [data-action="link"]');
+  linkBtn.title = pos ? 'Linked: add or unlink' : 'Link to other tasks';
+  linkBtn.setAttribute('aria-label', linkBtn.title);
 
   const notesBtn = row.querySelector('.notes-btn');
   notesBtn.classList.toggle('has-notes', task.notes.trim().length > 0);
@@ -268,11 +283,11 @@ function ensureSkeleton(container, sections, list) {
 const headingFor = (list, status) => (list === 'ongoing' && status === 'todo' ? 'Ongoing To Do' : STATUS_LABELS[status]);
 
 // Fills a set of sections built by ensureSkeleton.
-function fillSections(container, sections) {
+function fillSections(container, sections, groups) {
   const secEls = container.children;
   sections.forEach((s, i) => {
     const sec = secEls[i];
-    reconcile(sec.querySelector('.list'), s.tasks);
+    reconcile(sec.querySelector('.list'), s.tasks, linkPositions(s.tasks, groups));
     sec.classList.toggle('is-empty', s.tasks.length === 0);
     const folded = !!sec.dataset.key && state.collapsed.has(sec.dataset.key);
     sec.classList.toggle('collapsed', folded);
@@ -283,10 +298,11 @@ function fillSections(container, sections) {
 }
 
 // Puts exactly `tasks` into `list`, in order, moving only what is out of place
-// (moving a node blurs whatever is focused inside it).
-function reconcile(list, tasks) {
+// (moving a node blurs whatever is focused inside it). positions: each linked
+// row's place in its joined block (linkPositions).
+function reconcile(list, tasks, positions) {
   tasks.forEach((task, i) => {
-    const el = rowFor(task);
+    const el = rowFor(task, positions?.get(task.id));
     const at = list.children[i];
     if (at !== el) list.insertBefore(el, at || null);
   });
@@ -330,13 +346,14 @@ export function render({ animate = false } = {}) {
   const sections = arrangeBoard(all, state.sort, state.space);
   const ongoing = arrangeOngoing(all, state.sort, state.space);
   const done = arrangeDone(all, state.space);
+  const groups = linkGroups(all);
 
   pane.classList.toggle('can-drag', canDrag(state.sort));
   ensureSkeleton(sectionsEl, sections, 'today');
-  fillSections(sectionsEl, sections);
+  fillSections(sectionsEl, sections, groups);
   ensureSkeleton(ongoingSectionsEl, ongoing, 'ongoing');
-  fillSections(ongoingSectionsEl, ongoing);
-  reconcile(doneList, done);
+  fillSections(ongoingSectionsEl, ongoing, groups);
+  reconcile(doneList, done, linkPositions(done, groups));
 
   const boardCount = sections.reduce((n, s) => n + s.tasks.length, 0);
   boardEl.classList.toggle('is-empty', boardCount === 0);
