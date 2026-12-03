@@ -167,6 +167,8 @@ codex mcp add clearday --env ELECTRON_RUN_AS_NODE=1 -- \
   a faint bookmark appears when you point at the row.
 - **Due dates.** Give a task a deadline from the calendar on its row; see
   [Due dates](#due-dates).
+- **Linked tasks.** Link up to 4 tasks that start and end together. They sit
+  as one block and always share a status; see [Linked tasks](#linked-tasks).
 - **Edit in place.** Double-click a task to change its text.
 - **Partial bold.** Select a word and press ⌘B or the B button. With nothing
   selected, B bolds the whole row.
@@ -226,8 +228,9 @@ codex mcp add clearday --env ELECTRON_RUN_AS_NODE=1 -- \
 | ⌘K | In a note: link the selected words, or edit a link |
 | ⌘⌫ | Delete the selected task, or the picked tasks while selecting |
 | ⌘A | While selecting: pick every task in view |
-| ⌘Z | Undo the last delete |
+| ⌘Z | Undo the last delete or link |
 | ⌘, | Preferences |
+| Enter / Esc | While linking: link the ticked tasks / stop linking |
 | Esc | Cancel an edit, or close a picker, the drawer or Preferences |
 
 </details>
@@ -246,6 +249,34 @@ theirs.
 
 In a narrow window, the row's ⋯ menu has Set due date…. Claude and Codex can
 set, change and read due dates too: "move the quote to Friday".
+
+## Linked tasks
+
+Some tasks belong together: two slides for the same deck, say. Link them and
+they sit as one block, start and end at the same time, and move together.
+
+Point at a task and click the link button beside the calendar. That task gets
+a moving dashed outline, and every task you can link gets a tick circle. Tick
+up to 3 more, then click **Link** (or press Enter). Cancel or Esc stops. You
+link tasks on today's board with each other, or ongoing projects with each
+other, within one board (Work or Personal).
+
+Linked tasks:
+
+- share one status, always: change one and they all change, Done included.
+  Reopening one from the Done tab reopens them all;
+- move together between To Do and Ongoing, and between Work and Personal;
+- drag as one block;
+- keep their own priority, due date, notes and text.
+
+On a linked task, the link button opens a menu: **Add tasks…** (while the link
+has fewer than 4), **Unlink this task**, or **Unlink all**. Unlinking changes
+nothing else. After linking, Undo (or ⌘Z) unlinks them and puts back the
+statuses. Delete one task and the others stay linked; Undo puts it back in its
+link. In a narrow window, all of this is in the row's ⋯ menu.
+
+Claude and Codex see linked tasks marked "linked with", and a status change they make
+reaches the whole link. Linking itself is done in the app.
 
 ## Hiding ClearDay
 
@@ -356,6 +387,7 @@ format is plain, versioned JSON, ready for syncing to a phone later:
 - every task has an ID, a `createdAt` and an `updatedAt` timestamp
 - every task has a `space`, `work` or `personal`
 - a task may have a `due` day, as `YYYY-MM-DD`
+- linked tasks share a `link` ID (a UUID); unlinked tasks have `null`
 - deleted tasks are kept as tombstones for 30 days
 
 Window size, theme and the other settings live in a separate

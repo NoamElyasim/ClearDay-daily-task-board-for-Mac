@@ -148,6 +148,38 @@ const withDues = (js) => js(`(async () => {
   for (const t of await window.clearday.tasks.list()) cleardayDebug.state.tasks.set(t.id, t);
   document.activeElement.blur(); cleardayDebug.render(); return 1; })()`);
 
+// Linked tasks: a new In Progress task right under "Review the Houston demo
+// deck", linked with it unless link is false. long gives it a title that
+// wraps in a narrow window. Resolves to the new task's id.
+const withLinks = (js, { link = true, long = false } = {}) => js(`(async () => {
+  const api = window.clearday.tasks;
+  const all = await api.list();
+  const deck = all.find((t) => t.text === 'Review the Houston demo deck');
+  const next = all.filter((t) => t.list === 'today' && t.space === 'work' && t.order > deck.order).sort((a, b) => a.order - b.order)[0];
+  const slide = await api.create({ status: 'in_progress',
+    text: ${long} ? 'Add the sensors slide to the Houston demo deck, with the new booth photos' : 'Add the sensors slide to the Houston deck' });
+  await api.update(slide.id, { order: next ? (deck.order + next.order) / 2 : deck.order + 1 });
+  if (${link}) { const L = crypto.randomUUID(); await api.update(deck.id, { link: L }); await api.update(slide.id, { link: L }); }
+  cleardayDebug.state.tasks = new Map((await api.list()).map((t) => [t.id, t]));
+  document.activeElement.blur(); cleardayDebug.render();
+  return slide.id; })()`);
+const deckId = `[...cleardayDebug.state.tasks.values()].find((t) => t.text === 'Review the Houston demo deck').id`;
+// Picking from the deck, the new slide task ticked.
+const linkPick = async (js) => {
+  await withDues(js);
+  const slide = await withLinks(js, { link: false });
+  await js(`cleardayDebug.startLinking(${deckId}); document.querySelector('.task[data-id="${slide}"] .row').click(); 1`);
+};
+// The link menu open on the second task, its block lit.
+const linkMenu = async (js) => {
+  await withDues(js);
+  const slide = await withLinks(js);
+  await js(`(() => { cleardayDebug.state.selectedId = '${slide}'; cleardayDebug.render();
+    document.querySelector('.task[data-id="${slide}"] .edit-group [data-action="link"]').click();
+    for (const el of document.querySelectorAll('.task[data-link-pos]')) el.classList.add('link-lit');
+    return 1; })()`);
+};
+
 // Preferences scrolled to the quick task shortcut, listening, after these
 // key events: [type, key, code].
 async function recordKey(js, events) {
@@ -162,6 +194,13 @@ async function recordKey(js, events) {
 const RTL_NOTE = 'לבדוק את השקפים 4–7\nלבקש מבן את תמונת הביתן';
 
 const SHOTS = {
+  'link-pick-light': { theme: 'light', width: 780, height: 560, setup: linkPick },
+  'link-pick-dark': { theme: 'dark', width: 780, height: 560, setup: linkPick },
+  'linked-light': { theme: 'light', width: 780, height: 560, setup: async (js) => { await withDues(js); await withLinks(js); } },
+  'linked-dark': { theme: 'dark', width: 780, height: 560, setup: async (js) => { await withDues(js); await withLinks(js); } },
+  'link-menu-light': { theme: 'light', width: 780, height: 560, setup: linkMenu },
+  'link-menu-dark': { theme: 'dark', width: 780, height: 560, setup: linkMenu },
+  'linked-compact-light': { theme: 'light', width: 420, height: 600, setup: async (js) => { await withDues(js); await withLinks(js, { long: true }); } },
   'due-light': { theme: 'light', width: 780, height: 560, setup: withDues },
   'due-dark': { theme: 'dark', width: 780, height: 560, setup: withDues },
   'due-hover-light': { theme: 'light', width: 780, height: 560, setup: async (js) => {
