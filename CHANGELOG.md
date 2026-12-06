@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.14.0 — 2026-12-06
+
+- **Linked tasks.** Some tasks belong together, like two slides for the same
+  deck. Link up to 4 and they sit as one block, start and end at the same
+  time, and move together.
+  - Point at a task and click the new link button beside the calendar. It
+    gets a moving dashed outline; tick up to 3 more, then click **Link** or
+    press Enter. Esc or Cancel stops.
+  - Linked tasks always share one status, Done included: change one and they
+    all change. They move together between To Do and Ongoing, and between
+    Work and Personal, and drag as one block.
+  - Each keeps its own priority, due date, notes and text.
+  - On a linked task, the link button opens a menu: **Add tasks…**,
+    **Unlink this task** or **Unlink all**. ⌘Z undoes a link.
+  - Claude and Codex see linked tasks marked "linked with", and a status
+    change they make reaches the whole link.
+- The README has a Linked tasks card, and the film shows two tasks being
+  linked.
+
 ## v0.13.2 — 2026-11-24
 
 - **Updates find you.** ClearDay now looks for a new version every hour, and
