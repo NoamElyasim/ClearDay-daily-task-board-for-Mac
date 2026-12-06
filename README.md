@@ -32,6 +32,7 @@
 </p>
 <p align="center">
   <img src="docs/readme/card-due.png" width="49%" alt="Due dates: pick a day from the calendar on the row; it reads Today or Fri, and turns red when late">
+  <img src="docs/readme/card-linked.png" width="49%" alt="Linked tasks: link up to four tasks; they share one status and move together">
 </p>
 
 ## Talk to ClearDay through Claude or Codex

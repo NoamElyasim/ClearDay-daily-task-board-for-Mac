@@ -188,6 +188,10 @@ const linkMenu = async (js) => {
   await js(`(() => { cleardayDebug.state.selectedId = '${slide}'; cleardayDebug.render();
     document.querySelector('.task[data-id="${slide}"] .edit-group [data-action="link"]').click();
     for (const el of document.querySelectorAll('.task[data-link-pos]')) el.classList.add('link-lit');
+    // The app keeps a menu inside its window; here the page is wider than the
+    // pane (the desktop around it), so keep it inside the pane the same way.
+    const pop = document.querySelector('.popover'), pane = document.getElementById('pane').getBoundingClientRect();
+    pop.style.left = Math.min(pop.offsetLeft, pane.right - 8 - pop.offsetWidth) + 'px';
     return 1; })()`);
 };
 
@@ -213,6 +217,8 @@ const SHOTS = {
   'linked-dark': { theme: 'dark', width: 780, height: 560, setup: async (js) => { await withDues(js); await withLinks(js); } },
   'link-menu-light': { theme: 'light', width: 780, height: 560, setup: linkMenu },
   'link-menu-dark': { theme: 'dark', width: 780, height: 560, setup: linkMenu },
+  // The README card's picture: the side panel hidden, To Do folded.
+  'link-menu-card-dark': { theme: 'dark', width: 620, height: 560, prefs: { showSide: false, collapsed: ['today:todo'] }, setup: linkMenu },
   'linked-compact-light': { theme: 'light', width: 420, height: 600, setup: async (js) => { await withDues(js); await withLinks(js, { long: true }); } },
   'due-light': { theme: 'light', width: 780, height: 560, setup: withDues },
   'due-dark': { theme: 'dark', width: 780, height: 560, setup: withDues },
