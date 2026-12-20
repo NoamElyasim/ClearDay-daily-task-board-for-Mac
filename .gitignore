@@ -19,6 +19,8 @@ clearday-prompt.md
 Design references/
 Video/
 build/native/
+# Packed by npm run build:mcpb from mcpb/
+build/mcpb/
 
 # AgentGrid canvas state (terminal logs, notes, worktrees): local only
 .agent-grid/

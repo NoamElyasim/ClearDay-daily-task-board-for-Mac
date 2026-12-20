@@ -1,7 +1,7 @@
 {
   "name": "clearday",
   "productName": "ClearDay",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "A compact, Monday-style daily task board that floats on your Mac desktop",
   "main": "src/main/main.mjs",
   "license": "MIT",
@@ -14,12 +14,14 @@
     "e2e": "electron tools/e2e/main.mjs",
     "make-icon": "electron scripts/make-icon.mjs",
     "dmg-art": "electron tools/dmg/main.mjs",
-    "dist:mac": "bash scripts/build-native.sh && electron-builder --mac",
+    "dist:mac": "bash scripts/build-native.sh && npm run build:mcpb && electron-builder --mac",
     "install:mac": "bash scripts/install-mac.sh",
     "build:native": "bash scripts/build-native.sh",
+    "build:mcpb": "mcpb pack mcpb build/mcpb/ClearDay.mcpb",
     "mcp": "node src/mcp/server.mjs"
   },
   "devDependencies": {
+    "@anthropic-ai/mcpb": "^2.1.2",
     "electron": "44.9.3",
     "electron-builder": "^26.0.0"
   },
@@ -81,6 +83,10 @@
       {
         "from": "build/native/pointer",
         "to": "pointer"
+      },
+      {
+        "from": "build/mcpb/ClearDay.mcpb",
+        "to": "ClearDay.mcpb"
       }
     ]
   },

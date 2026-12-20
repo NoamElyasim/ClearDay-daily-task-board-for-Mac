@@ -182,8 +182,29 @@ function build(info) {
   });
 
   // Connecting to Claude
-  const desktopBtn = action('Connect', async () => { await api.mcp.connectDesktop(); refreshClaude(); }, '',
-    'Add ClearDay to Claude Desktop\'s settings');
+  // Claude Desktop: Connect opens ClearDay's extension there, and Claude asks
+  // to install it. The install happens in Claude, so the button asks again
+  // every 2 s for a few minutes, and reads Connected ✓ once it is in.
+  let desktopWait = null;
+  const waitForDesktop = () => {
+    clearInterval(desktopWait);
+    let tries = 0;
+    desktopWait = setInterval(async () => {
+      const st = await api.mcp.status();
+      if (st.desktopVia === 'extension' || ++tries >= 90) {
+        clearInterval(desktopWait);
+        desktopWait = null;
+        refreshClaude();
+      }
+    }, 2000);
+  };
+  const desktopBtn = action('Connect', async () => {
+    const r = await api.mcp.connectDesktop();
+    if (r?.via === 'extension') {
+      desktopBtn.textContent = 'Install in Claude…';
+      waitForDesktop();
+    } else refreshClaude();
+  }, '', 'Add ClearDay to Claude Desktop');
   const codeBtn = action('Copy command', async () => {
     await api.mcp.copyCodeCommand();
     codeBtn.textContent = 'Copied';
@@ -204,8 +225,16 @@ function build(info) {
   const codexNote = h('div', { className: 'pref-note codex-note', hidden: true }, h('span', { className: 'pref-hint warn' }));
   async function refreshClaude() {
     const st = await api.mcp.status();
-    desktopBtn.textContent = st.desktop ? 'Connected ✓' : 'Connect';
+    const waiting = desktopWait && st.desktopVia !== 'extension';
+    desktopBtn.textContent = waiting ? 'Install in Claude…'
+      : st.desktopOff && !st.desktop ? 'Switched off in Claude'
+      : st.desktopUpgrade ? 'Connected ✓ · Upgrade'
+      : st.desktop ? 'Connected ✓' : 'Connect';
     desktopBtn.disabled = !st.desktopInstalled && !st.desktop;
+    desktopBtn.title = desktopBtn.disabled ? 'Install Claude Desktop first'
+      : st.desktopOff && !st.desktop ? 'ClearDay is switched off in Claude Desktop: switch it on under Settings → Extensions'
+      : st.desktopUpgrade ? 'Install ClearDay as a Claude Desktop extension, with its icon in Claude\'s list'
+      : st.desktop ? 'Connect again, for example after moving ClearDay' : 'Add ClearDay to Claude Desktop';
     codeBtn.textContent = st.code ? 'Connected ✓ · Copy again' : 'Copy command';
     codexBtn.textContent = st.codex ? 'Connected ✓' : 'Connect';
     codexBtn.disabled = !st.codexAvailable && !st.codex;

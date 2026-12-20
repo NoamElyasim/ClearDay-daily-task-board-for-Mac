@@ -75,8 +75,12 @@ ipcMain.handle('quick:open-permission', () => { calls.openPermission++; return n
 // Codex: what Preferences is told, and what pressing Connect answers.
 const codexStub = { codex: false, codexAvailable: true };
 let codexResult = { ok: true, via: 'codex' };
-ipcMain.handle('mcp:status', () => ({ desktop: false, desktopInstalled: true, code: false, command: '', ...codexStub }));
-for (const ch of ['mcp:connect-desktop', 'mcp:copy-code-command']) ipcMain.handle(ch, () => true);
+// Claude Desktop: the same, and what pressing its Connect answers.
+const desktopStub = { desktop: false, desktopVia: null, desktopOff: false, desktopUpgrade: false, desktopInstalled: true };
+let desktopResult = { ok: true, via: 'extension' };
+ipcMain.handle('mcp:status', () => ({ ...desktopStub, code: false, command: '', ...codexStub }));
+ipcMain.handle('mcp:connect-desktop', () => { calls.connectDesktop = (calls.connectDesktop || 0) + 1; return desktopResult; });
+ipcMain.handle('mcp:copy-code-command', () => true);
 ipcMain.handle('mcp:connect-codex', () => {
   calls.connectCodex = (calls.connectCodex || 0) + 1;
   if (codexResult === 'throw') throw new Error('the disk is full');
@@ -1598,6 +1602,40 @@ done
     Object.assign(codexStub, { codexAvailable: true });
     await key('Escape');
     await sleep(300);
+
+    // Claude Desktop: Connect opens the extension in Claude, which installs it.
+    const desktopRow = `(() => [...document.querySelectorAll('#prefs .pref-row')].find((r) => r.querySelector('.pref-label')?.firstChild?.textContent === 'Claude Desktop'))()`;
+    const desktop = () => js(`(() => { const b = ${desktopRow}?.querySelector('button.pref-action');
+      return b && { text: b.textContent, disabled: b.disabled, title: b.getAttribute('data-tip') || b.title }; })()`);
+    const openPrefs = async (stub) => {
+      Object.assign(desktopStub, stub);
+      await click('#settings-btn');
+      await sleep(400);
+      return desktop();
+    };
+    const closePrefs = async () => { await key('Escape'); await sleep(300); };
+    let d = await openPrefs({});
+    check('Claude Desktop shows Connect when it is not connected', d?.text === 'Connect' && !d.disabled, JSON.stringify(d));
+    await js(`(() => { const r = ${desktopRow}; r.scrollIntoView({ block: 'center' }); r.querySelector('button.pref-action').classList.add('e2e-desktop'); return 1; })()`);
+    await click('#prefs .e2e-desktop');
+    await sleep(300);
+    d = await desktop();
+    check('Connect opens the extension in Claude and waits for its install', calls.connectDesktop === 1 && d.text === 'Install in Claude…', JSON.stringify(d));
+    Object.assign(desktopStub, { desktop: true, desktopVia: 'extension' });
+    await sleep(3200);
+    d = await desktop();
+    check('once Claude has installed it, the button reads Connected ✓', d.text === 'Connected ✓', JSON.stringify(d));
+    await closePrefs();
+    d = await openPrefs({ desktopVia: 'config', desktopUpgrade: true });
+    check('connected the older way, the button offers the upgrade', d.text === 'Connected ✓ · Upgrade' && /extension/.test(d.title), JSON.stringify(d));
+    await closePrefs();
+    d = await openPrefs({ desktop: false, desktopVia: null, desktopUpgrade: false, desktopOff: true });
+    check('a switched-off extension says where to switch it on', d.text === 'Switched off in Claude' && /Settings → Extensions/.test(d.title), JSON.stringify(d));
+    await closePrefs();
+    d = await openPrefs({ desktopOff: false, desktopInstalled: false });
+    check('without Claude Desktop the button is disabled', d.disabled && d.title === 'Install Claude Desktop first', JSON.stringify(d));
+    await closePrefs();
+    Object.assign(desktopStub, { desktopInstalled: true });
   }
 
   // ── The widget: a small capsule that opens into the add bar ──

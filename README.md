@@ -51,8 +51,9 @@ Try saying:
 - “Everything about the Houston event goes to Ongoing.”
 - “Write my manager a status update from my board.”
 
-Connect in one click: **Preferences → Claude & Codex**. It connects Claude
-Desktop and Codex (the Codex app and the `codex` command), and copies the
+Connect in one click: **Preferences → Claude & Codex**. It installs ClearDay
+in Claude Desktop as an extension, with its icon in Claude's connector list,
+connects Codex (the Codex app and the `codex` command), and copies the
 command that adds ClearDay to Claude Code. Claude or Codex can then list, add,
 update, move, search and delete your tasks. With ClearDay open, changes
 appear on the board at once; with it closed, they are saved to the board's
@@ -62,6 +63,9 @@ Prefer Terminal? The server runs on ClearDay's own binary, so nothing else
 needs installing:
 
 ```bash
+# Claude Desktop: opens the extension in Claude, which asks to install it
+open /Applications/ClearDay.app/Contents/Resources/ClearDay.mcpb
+
 # Claude Code
 claude mcp add clearday --scope user --env ELECTRON_RUN_AS_NODE=1 -- \
   /Applications/ClearDay.app/Contents/MacOS/ClearDay \
@@ -366,6 +370,7 @@ npm test                 # unit tests for the task model
 npm run e2e              # drives the real UI with clicks, keys and drags
 npm run shots            # renders every look to tools/shots/out/
 npm run readme           # redraws the README art in docs/readme/ from those shots
+npm run build:mcpb       # packs mcpb/ into the Claude Desktop extension (dist:mac does it too)
 ```
 
 `CLEARDAY_USER_DATA=/some/folder npm start` runs against a scratch board.
@@ -378,6 +383,8 @@ src/main/       main process: window, widget, the stage its shape changes play o
 src/preload.cjs the renderer's API (window.clearday)
 src/shared/     the task model: plain functions shared by both sides
 src/renderer/   the UI; theme.css holds every colour
+src/mcp/        the MCP server Claude and Codex talk to
+mcpb/           the Claude Desktop extension: a manifest, the icon, and a launcher for src/mcp
 ```
 
 ### Data

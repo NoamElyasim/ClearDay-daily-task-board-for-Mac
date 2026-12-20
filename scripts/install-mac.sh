@@ -25,6 +25,7 @@ SIGN_ID=${SIGN_ID:--}
 export MAC_SIGN_IDENTITY=$SIGN_ID
 
 bash scripts/build-native.sh
+npm run build:mcpb
 npx electron-builder --mac dir "--$arch"
 
 # Quit the app only. Claude's MCP servers run on the same binary (with

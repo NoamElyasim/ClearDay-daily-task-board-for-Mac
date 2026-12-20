@@ -1,0 +1,42 @@
+{
+  "$schema": "https://raw.githubusercontent.com/anthropics/mcpb/main/dist/mcpb-manifest-v0.3.schema.json",
+  "manifest_version": "0.3",
+  "name": "clearday",
+  "display_name": "ClearDay",
+  "version": "1.0.0",
+  "description": "Read and change your ClearDay task board: list, search, add, update and delete tasks.",
+  "long_description": "Connects Claude to ClearDay, the compact daily task board for Mac. Needs ClearDay installed in /Applications: the extension runs the MCP server that ships inside the app, with the app's own binary. With ClearDay open the board updates live; with it closed, changes are saved to its tasks file and shown on the next launch.",
+  "author": {
+    "name": "Noam Elyasim",
+    "url": "https://github.com/NoamElyasim"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NoamElyasim/ClearDay-daily-task-board-for-Mac"
+  },
+  "homepage": "https://github.com/NoamElyasim/ClearDay-daily-task-board-for-Mac",
+  "icon": "icon.png",
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.mjs",
+    "mcp_config": {
+      "command": "/Applications/ClearDay.app/Contents/MacOS/ClearDay",
+      "args": ["${__dirname}/server/index.mjs"],
+      "env": {
+        "ELECTRON_RUN_AS_NODE": "1"
+      }
+    }
+  },
+  "tools": [
+    { "name": "list_tasks", "description": "List the tasks on the board, by space (work/personal), list (today/ongoing) or status." },
+    { "name": "search_tasks", "description": "Find tasks by words in their text or notes." },
+    { "name": "add_task", "description": "Add a task, with optional status, priority, notes and due date." },
+    { "name": "update_task", "description": "Change a task's text, status, priority, due date, list, space or notes." },
+    { "name": "delete_task", "description": "Delete a task." }
+  ],
+  "keywords": ["tasks", "todo", "productivity", "macos"],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": ["darwin"]
+  }
+}

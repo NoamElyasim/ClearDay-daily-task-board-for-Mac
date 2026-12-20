@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.14.1 — 2026-12-20
+
+- **ClearDay's icon in Claude Desktop.** Claude Desktop now lists ClearDay
+  with its own icon, beside connectors like Figma, instead of a blank one.
+  Preferences → Claude & Codex → **Connect** opens ClearDay as a Claude
+  Desktop extension, and Claude asks to install it; the button reads
+  **Connected ✓** once it's in.
+  - The extension runs the MCP server inside ClearDay itself, so the tools
+    and your board are exactly as before.
+  - Already connected? The button reads **Connected ✓ · Upgrade**: click it
+    to get the icon. Once the extension is in, ClearDay takes its older entry
+    out of Claude Desktop's settings, so Claude doesn't list ClearDay twice
+    (restart Claude Desktop to see it go). A copy of the settings is kept.
+  - A ClearDay that isn't in /Applications connects the older way, without
+    the icon.
+
 ## v0.14.0 — 2026-12-06
 
 - **Linked tasks.** Some tasks belong together, like two slides for the same

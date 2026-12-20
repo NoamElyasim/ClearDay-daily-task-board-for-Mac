@@ -22,6 +22,7 @@ import { initWidget, prepareWidget, showWidget, revealWidget, hideWidget, closeW
 import { initMorph, prepareStage, closeStage, play, painted, boxOnScreen, centreOf, motionAllowed } from './morph.mjs';
 import { capsuleWindowAt, boardWindowAt, capsuleReturn } from '../shared/place.mjs';
 import { codexStatus, connectCodex } from './codex.mjs';
+import { desktopStatus, connectDesktop, tidyDesktop } from './claude-desktop.mjs';
 import { SORTS, SORT_LABELS, SCHEMA_VERSION } from '../shared/model.mjs';
 import { shouldAnnounce } from '../shared/version.mjs';
 
@@ -650,8 +651,8 @@ ipcMain.handle('quick:reset-permission', async () => {
 // ─── Claude and Codex (MCP) ──────────────────────────────────────────────────
 // Claude or Codex starts ClearDay's MCP server itself, as this app's binary
 // in Node mode; the server reaches the running app over the bridge socket.
-// Codex is connected by its own codex command (codex.mjs).
-const CLAUDE_DESKTOP_CONFIG = path.join(os.homedir(), 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json');
+// Claude Desktop gets a Desktop Extension (claude-desktop.mjs); Codex is
+// connected by its own codex command (codex.mjs).
 const CLAUDE_CODE_CONFIG = path.join(os.homedir(), '.claude.json');
 
 function mcpLaunch() {
@@ -669,23 +670,33 @@ function claudeCodeCommand() {
   return `claude mcp add clearday --scope user --env ELECTRON_RUN_AS_NODE=1 -- ${shellQuote(l.command)} ${l.args.map(shellQuote).join(' ')}`;
 }
 
-ipcMain.handle('mcp:status', () => ({
-  desktop: !!readJson(CLAUDE_DESKTOP_CONFIG)?.mcpServers?.clearday,
-  desktopInstalled: fs.existsSync(path.dirname(CLAUDE_DESKTOP_CONFIG)),
-  code: !!readJson(CLAUDE_CODE_CONFIG)?.mcpServers?.clearday,
-  command: claudeCodeCommand(),
-  ...(({ connected, available }) => ({ codex: connected, codexAvailable: available }))(codexStatus()),
-}));
-// Adds (or refreshes) ClearDay in Claude Desktop's config, keeping a copy of
-// the file as it was.
-ipcMain.handle('mcp:connect-desktop', () => {
-  const cfg = readJson(CLAUDE_DESKTOP_CONFIG) || {};
-  if (fs.existsSync(CLAUDE_DESKTOP_CONFIG)) fs.copyFileSync(CLAUDE_DESKTOP_CONFIG, `${CLAUDE_DESKTOP_CONFIG}.before-clearday`);
-  cfg.mcpServers = { ...(cfg.mcpServers || {}), clearday: mcpLaunch() };
-  fs.mkdirSync(path.dirname(CLAUDE_DESKTOP_CONFIG), { recursive: true });
-  fs.writeFileSync(CLAUDE_DESKTOP_CONFIG, JSON.stringify(cfg, null, 2));
-  return true;
+// ClearDay's Claude Desktop Extension (mcpb/, packed by npm run build:mcpb),
+// shipped in the app's Resources. A run from source has none.
+const desktopBundle = () => (app.isPackaged ? path.join(process.resourcesPath, 'ClearDay.mcpb') : null);
+
+// Takes Claude Desktop's older entry out once the extension replaces it.
+// Never in the way of anything else: a failure only leaves the entry.
+function tidyClaudeDesktop() {
+  try { tidyDesktop(); } catch (e) { console.error('tidying Claude Desktop\'s config failed:', e); }
+}
+
+ipcMain.handle('mcp:status', () => {
+  tidyClaudeDesktop();
+  const d = desktopStatus(mcpLaunch(), desktopBundle());
+  return {
+    desktop: d.connected,
+    desktopVia: d.via,
+    desktopOff: d.off,
+    desktopUpgrade: d.upgrade,
+    desktopInstalled: d.installed,
+    code: !!readJson(CLAUDE_CODE_CONFIG)?.mcpServers?.clearday,
+    command: claudeCodeCommand(),
+    ...(({ connected, available }) => ({ codex: connected, codexAvailable: available }))(codexStatus()),
+  };
 });
+// Opens ClearDay's extension in Claude Desktop, or adds the older entry to
+// its config: → { ok, via: 'extension' | 'config', error? }.
+ipcMain.handle('mcp:connect-desktop', () => connectDesktop(mcpLaunch(), desktopBundle()));
 ipcMain.handle('mcp:copy-code-command', () => { clipboard.writeText(claudeCodeCommand()); return true; });
 // Has Codex add ClearDay (or adds it to Codex's settings when there is no
 // codex command): → { ok, via, error? }.
@@ -709,6 +720,7 @@ if (!app.requestSingleInstanceLock()) {
     attachments.handleScheme();
     applyTheme();
     applyLoginItem();
+    tidyClaudeDesktop();
     await applyShowIn();
     createWindow();
     // The widget and the stage its changes of shape play on, ready before they're asked for.
