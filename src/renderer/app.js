@@ -15,6 +15,7 @@ import { initDnd } from './dnd.js';
 import { initPrefs, updatePrefs, openPrefs, closePrefs, isPrefsOpen } from './prefs.js';
 import { ICONS } from './icons.js';
 import './updates.js';
+import './desktop-note.js';
 import './tooltip.js';
 
 const api = window.clearday;

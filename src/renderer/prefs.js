@@ -6,6 +6,7 @@ import { SORTS, SORT_LABELS } from '../shared/model.mjs';
 import { shortcutCaps, shortcutText } from '../shared/shortcut.mjs';
 import { shortcutRecorder } from './shortcut.js';
 import { updateInfo, onUpdateInfo, offer, installUpdate } from './updates.js';
+import { desktopNoteAnswered } from './desktop-note.js';
 
 const api = window.clearday;
 let root = null;
@@ -199,6 +200,7 @@ function build(info) {
     }, 2000);
   };
   const desktopBtn = action('Connect', async () => {
+    desktopNoteAnswered();
     const r = await api.mcp.connectDesktop();
     if (r?.via === 'extension') {
       desktopBtn.textContent = 'Install in Claude…';

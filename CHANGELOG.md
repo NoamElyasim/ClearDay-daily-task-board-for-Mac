@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.14.2 — 2026-12-20
+
+- **ClearDay tells you about its Claude Desktop icon.** If ClearDay is
+  connected to Claude Desktop the older way, without its icon, a notice at
+  the bottom of the board offers the upgrade once: **Upgrade** opens the
+  extension in Claude Desktop to install, or **Not now**. The notice then
+  says when it's done: quit and reopen Claude Desktop to finish.
+  Preferences → Claude & Codex can still upgrade it later.
+
 ## v0.14.1 — 2026-12-20
 
 - **ClearDay's icon in Claude Desktop.** Claude Desktop now lists ClearDay

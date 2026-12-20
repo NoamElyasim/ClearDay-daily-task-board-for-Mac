@@ -33,6 +33,7 @@ const DEFAULTS = {
   notesTools: 'open',   // the notes' formatting menu: 'open' | 'min'
   skippedVersion: null, // an update dismissed with Later: not offered again
   announcedVersion: null, // the last update a Mac notification told of: told once
+  desktopIconOffered: false, // the Claude Desktop icon notice (desktop-note.js) was answered: shown once
   hideTipSeen: false,   // the note shown the first time ClearDay is hidden
   widget: false,        // shrunk to the small capsule (widget.mjs)
   widgetBounds: null,   // { x, y } where the capsule was dragged to
@@ -56,6 +57,7 @@ const VALID = {
   quickKey: (v) => parseShortcut(v) !== null,
   notesTools: (v) => ['open', 'min'].includes(v),
   hideTipSeen: (v) => typeof v === 'boolean',
+  desktopIconOffered: (v) => typeof v === 'boolean',
   widget: (v) => typeof v === 'boolean',
   widgetBounds: (v) => v === null || (v && Number.isFinite(v.x) && Number.isFinite(v.y)),
   skippedVersion: (v) => v === null || (typeof v === 'string' && v.length < 24 && /^\d+\.\d+\.\d+/.test(v)),

@@ -2,9 +2,11 @@
 // with What's new, Update and Later. Update hands over to the installer,
 // which quits ClearDay and opens the new one; the pill shows its steps
 // meanwhile. Preferences' About section uses the same state.
-const api = window.clearday;
+import { button, notePill } from './pill.js';
 
-let note = null;
+const api = window.clearday;
+const { show, hide } = notePill('update-note');
+
 let info = null;          // the update on offer: { latest, tag, url, … }
 let installing = false;
 const listeners = new Set();
@@ -12,36 +14,6 @@ const listeners = new Set();
 export const updateInfo = () => info;
 export const onUpdateInfo = (fn) => listeners.add(fn);
 const changed = () => { for (const fn of listeners) fn(info, installing); };
-
-function button(label, cls, onClick, tip) {
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.className = cls;
-  b.textContent = label;
-  if (tip) b.title = tip;
-  b.addEventListener('click', onClick);
-  return b;
-}
-
-function show(text, buttons = []) {
-  if (!note) {
-    note = document.createElement('div');
-    note.id = 'update-note';
-    note.setAttribute('role', 'status');
-    document.getElementById('toasts').prepend(note);
-  }
-  const span = Object.assign(document.createElement('span'), { className: 'un-text', textContent: text });
-  note.replaceChildren(span, ...buttons);
-}
-
-function hide() {
-  if (!note) return;
-  note.classList.add('closing');
-  const el = note;
-  note = null;
-  el.addEventListener('animationend', () => el.remove(), { once: true });
-  setTimeout(() => el.remove(), 250);
-}
 
 // Puts an update on offer: Preferences shows it, and the pill too unless it
 // was dismissed with Later (notice: false).

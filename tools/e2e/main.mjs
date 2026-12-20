@@ -1817,6 +1817,59 @@ done
     await sleep(300);
   }
 
+  // ── The Claude Desktop notice: once, at launch, for the older connection ──
+  {
+    const relaunch = async () => { wc.reload(); await sleep(2200); };
+    const note = () => js(`(() => { const n = document.getElementById('desktop-note');
+      return n && { text: n.querySelector('.un-text').textContent, buttons: [...n.querySelectorAll('button')].map((b) => b.textContent).join() }; })()`);
+    Object.assign(desktopStub, { desktop: true, desktopVia: 'config', desktopUpgrade: true, desktopOff: false, desktopInstalled: true });
+    desktopResult = { ok: true, via: 'extension' };
+    settings.set({ desktopIconOffered: false });
+    await relaunch();
+    let n = await note();
+    check('connected the older way, launch offers ClearDay\'s icon in Claude Desktop',
+      n?.text === "Get ClearDay's icon in Claude Desktop" && n.buttons === 'Upgrade,Not now', JSON.stringify(n));
+    await click('#desktop-note .un-link');
+    await sleep(400);
+    check('Not now hides it and remembers', settings.get('desktopIconOffered') === true && !(await note()));
+    await relaunch();
+    check('once answered, it isn\'t offered again', !(await note()));
+
+    settings.set({ desktopIconOffered: false });
+    await relaunch();
+    const before = calls.connectDesktop || 0;
+    await click('#desktop-note .un-main');
+    await sleep(300);
+    n = await note();
+    check('Upgrade opens the extension in Claude and waits for its install',
+      calls.connectDesktop === before + 1 && n?.text === 'Click Install in Claude Desktop…' && settings.get('desktopIconOffered') === true, JSON.stringify(n));
+    Object.assign(desktopStub, { desktopVia: 'extension', desktopUpgrade: false });
+    await sleep(2400);
+    n = await note();
+    check('once it is in, the notice says to restart Claude Desktop', /^Done\. Quit and reopen Claude Desktop/.test(n?.text) && n.buttons === 'Close', JSON.stringify(n));
+    await click('#desktop-note .un-link');
+    await sleep(400);
+    check('Close hides it', !(await note()));
+
+    settings.set({ desktopIconOffered: false });
+    await relaunch();
+    check('with the extension already in, nothing is offered', !(await note()));
+
+    // Preferences' own Claude Desktop button answers it too.
+    Object.assign(desktopStub, { desktopVia: 'config', desktopUpgrade: true });
+    await relaunch();
+    await click('#settings-btn');
+    await sleep(400);
+    await js(`(() => { const r = [...document.querySelectorAll('#prefs .pref-row')].find((x) => x.querySelector('.pref-label')?.firstChild?.textContent === 'Claude Desktop');
+      r.scrollIntoView({ block: 'center' }); r.querySelector('button.pref-action').classList.add('e2e-desktop2'); return 1; })()`);
+    await click('#prefs .e2e-desktop2');
+    await sleep(400);
+    check('upgrading from Preferences answers the notice', settings.get('desktopIconOffered') === true && !(await note()));
+    await key('Escape');
+    await sleep(300);
+    Object.assign(desktopStub, { desktop: false, desktopVia: null, desktopUpgrade: false });
+  }
+
   // ── Persistence ──
   store.flush();
   const onDisk = JSON.parse(fs.readFileSync(path.join(TMP, 'tasks.json'), 'utf8'));

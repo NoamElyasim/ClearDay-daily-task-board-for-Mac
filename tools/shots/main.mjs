@@ -58,7 +58,10 @@ ipcMain.on('widget:drag', () => {});
 // asks for their status.
 ipcMain.handle('quick:status', () => 'ready');
 for (const ch of ['quick:show', 'quick:open-permission']) ipcMain.handle(ch, () => null);
-ipcMain.handle('mcp:status', () => ({ desktop: false, desktopInstalled: true, code: false, command: '', codex: false, codexAvailable: true }));
+// The desktop-note shots show ClearDay connected to Claude Desktop the older way.
+let olderDesktop = false;
+ipcMain.handle('mcp:status', () => ({ desktop: olderDesktop, desktopVia: olderDesktop ? 'config' : null, desktopUpgrade: olderDesktop,
+  desktopInstalled: true, code: false, command: '', codex: false, codexAvailable: true }));
 for (const ch of ['mcp:connect-desktop', 'mcp:copy-code-command']) ipcMain.handle(ch, () => true);
 ipcMain.handle('mcp:connect-codex', () => ({ ok: true, via: 'codex' }));
 for (const ch of ['app:reveal-data', 'app:export', 'app:reset-bounds', 'app:quit']) ipcMain.handle(ch, () => null);
@@ -80,7 +83,8 @@ function backdrop(w, h) {
   return { dataUrl: img.toDataURL() };
 }
 
-async function shot(name, { theme, width, height, setup, prefs = {}, html = 'index.html', preload = 'preload.cjs' }) {
+async function shot(name, { theme, width, height, setup, prefs = {}, html = 'index.html', preload = 'preload.cjs', older = false }) {
+  olderDesktop = older;
   writeSeed(TMP);
   await reloadStore();
   settings.set({ ...DEFAULT_SETTINGS, ...prefs });
@@ -301,6 +305,9 @@ const SHOTS = {
     m.offer({ available: true, latest: '0.9.1', tag: 'v0.9.1', url: 'https://example.com' }); return 1; })`) },
   'update-dark': { theme: 'dark', width: 420, height: 600, setup: (js) => js(`import('./updates.js').then((m) => {
     m.offer({ available: true, latest: '0.9.1', tag: 'v0.9.1', url: 'https://example.com' }); return 1; })`) },
+  // desktop-note.js offers it a second after launch.
+  'desktop-note-light': { theme: 'light', width: 780, height: 560, older: true, setup: () => sleep(900) },
+  'desktop-note-dark': { theme: 'dark', width: 420, height: 600, older: true, setup: () => sleep(900) },
   'folded-light': { theme: 'light', width: 780, height: 560, prefs: { collapsed: ['today:in_progress'] } },
   'all-folded-dark': { theme: 'dark', width: 420, height: 600, setup: clickFirst('#fold-all-btn') },
   'selecting-light': { theme: 'light', width: 340, height: 600, setup: async (js) => {
